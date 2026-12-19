@@ -1063,7 +1063,7 @@ export interface Store {
   /** Record a gift, or a quest's promised reward. Returns its number. */
   addGift(g: Omit<Gift, "n">): Promise<number>;
   /** A promise was kept (given, now) or was not (dropped). */
-  settleGift(n: number, state: "given" | "dropped", now: string, made?: { amount: number; value: number }): Promise<void>;
+  settleGift(n: number, state: "given" | "dropped", now: string, made?: { amount: number; value: number; text?: string }): Promise<void>;
   /** The promised rewards of this quest are not paid: the quest was abandoned. Returns how many. */
   dropPromises(ref: string, now: string): Promise<number>;
   /** Newest first. */
@@ -4128,7 +4128,7 @@ function build(db: Db, kind: string, where: string): Store {
 
     async settleGift(n, state, now, made) {
       if (state === "given" && made) {
-        await db.run("update gift set state = 'given', amount = ?, value = ?, ts = ?, updated = ? where n = ? and state = 'promised'", [made.amount, made.value, now, now, n]);
+        await db.run("update gift set state = 'given', amount = ?, value = ?, text = coalesce(?, text), ts = ?, updated = ? where n = ? and state = 'promised'", [made.amount, made.value, made.text ?? null, now, now, n]);
         return;
       }
       // A reward that is paid counts on the day it was paid; one that was dropped keeps the day it was promised.

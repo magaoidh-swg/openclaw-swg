@@ -2,7 +2,9 @@
  * table/column pairs and verify the compiled outcomes against those checked by the service. */
 import { creditValue } from "../../packages/core/budget.js";
 import { ranked, readable, type CatalogFound, type CatalogRow, type CatalogVerdict } from "../../packages/core/catalog.js";
+import type { LootOutcome } from "../../packages/core/gifts.js";
 import { STATIC_ITEM_KEY } from "../../packages/core/fit.js";
+import type { masterItemLoot } from "./fit.js";
 import { encodeQuery, OBJECT_ID, QUERY_MAX_BYTES } from "./bridge.js";
 
 export const LOOT_TABLES = [
@@ -15,18 +17,25 @@ export const LOOT_TABLES = [
 export const LOOT_ROOT = "dsrc/sku.0/sys.server/compiled/game/datatables/loot";
 export const LOOT_NAME = /^[a-z0-9_]+\/[a-z0-9_]+(?::[a-z0-9_]+)?$/;
 const ITEM_TABLE = /^(?:cash_loot|consumables|crafting_loot|weapons)\/[a-z0-9_]+(?::[a-z0-9_]+)?$/;
-const ITEM_TEMPLATE = /^object\/tangible\/(?:component|loot|weapon)\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.iff$/;
+const ITEM_TEMPLATE = /^object\/tangible\/component\/(?:[a-z0-9_]+\/)*[a-z0-9_]+\.iff$/;
 const UNSAFE_ITEM = /(?:^|[\/_])(?:quest|collection|collectible|col|token|static_quest|treasure_map)(?:[\/_]|$)|^st_cn_|^dynamic_/;
 const EMPTY = "resource";
 export const LOOT_COUNT_MAX = 50;
 const DETAIL_MAX = 3000;
 const OID_CHARS = 19;
+const MAX_UNITS = 99_999;
+const UNITS_CHARS = 1 + String(MAX_UNITS).length; // colon and up to five digits
+const LOOT_CAPS: Readonly<Record<string, number>> = {
+  "creature/peko_peko_albatross_high": 34,
+  "creature/ris_armor_components:gurk_king": 38,
+  "creature/ris_armor_components:woolamander": 30,
+};
 
 export function lootCountMax(name: string, level: number, outcomes: readonly string[]): number {
   const header = "rolled loot " + name + " L" + level + " x";
   const longest = Math.max(...outcomes.map((outcome) => outcome.length));
-  const fits = Math.floor((DETAIL_MAX - header.length - " of 50:".length - 2) / (OID_CHARS + 2 + longest));
-  return Math.min(LOOT_COUNT_MAX, fits);
+  const fits = Math.floor((DETAIL_MAX - header.length - " of 50:".length - 2) / (OID_CHARS + 2 + longest + UNITS_CHARS));
+  return Math.min(LOOT_CAPS[name] ?? LOOT_COUNT_MAX, fits);
 }
 
 function column(text: string, key: string): string[] | undefined {
@@ -46,16 +55,35 @@ export function lootItem(name: string): { kind: "static_item" | "template"; name
 
 interface LootDeps {
   read: (relative: string, signal?: AbortSignal) => Promise<string | undefined>;
-  staticItemValue: (name: string, signal?: AbortSignal) => Promise<number | undefined>;
+  staticItemLoot: (name: string, signal?: AbortSignal) => Promise<ReturnType<typeof masterItemLoot>>;
   refusal: (name: string, signal?: AbortSignal) => Promise<string | undefined>;
 }
 
 interface LootBound {
-  outcomes: Record<string, number>;
+  outcomes: Record<string, LootOutcome>;
   worth: number;
 }
 
 type LootCheck = { bound: LootBound } | { why: string };
+
+/** The game groups component rows by template. Only amount changes the number of units. */
+function componentUnits(table: string, name: string): number | undefined {
+  const [header, , ...rows] = table.replace(/\r/g, "").split("\n");
+  if (header !== "template\tstringArg\tmin\tmax") return undefined;
+  const start = rows.findIndex((row) => row.split("\t", 1)[0] === name);
+  if (start < 0) return undefined;
+  let units = 1;
+  for (const row of rows.slice(start)) {
+    const [template, key, min, max] = row.split("\t");
+    if (template && template !== name) break;
+    if (key?.trim() !== "amount") continue;
+    if (!min?.trim() || !max?.trim() || !Number.isFinite(Number(min)) || !Number.isFinite(Number(max))) return undefined;
+    const low = Math.trunc(Math.fround(Number(min)));
+    const high = Math.trunc(Math.fround(Number(max)));
+    units = low <= high ? Math.max(1, high) : 1;
+  }
+  return units <= MAX_UNITS ? units : undefined;
+}
 
 export function createLoot(d: LootDeps) {
   async function check(name: string, signal?: AbortSignal): Promise<LootCheck> {
@@ -101,22 +129,36 @@ export function createLoot(d: LootDeps) {
       return { why: e instanceof Error ? e.message : String(e) };
     }
     const names = [...all].sort();
-    const outcomes: Record<string, number> = {};
+    const outcomes: Record<string, LootOutcome> = {};
+    let components: Promise<string | undefined> | undefined;
     let worth = 0;
     for (const name of names) {
       if (name === EMPTY) {
-        outcomes[name] = 0;
+        outcomes[name] = { unitValue: 0, maxUnits: 0, stacks: false };
         continue;
       }
       const item = lootItem(name);
       if (!item) return { why: `the table can roll an unreviewed or unsupported item: ${name}` };
       const refusal = await d.refusal(name, signal);
       if (refusal) return { why: `the table can roll ${name}, which cannot be given: ${refusal}` };
-      // A raw template has the service's object value. A static item also has a game value.
-      const gameValue = item.kind === "static_item" ? await d.staticItemValue(name, signal) : 0;
-      if (gameValue === undefined) return { why: "the value of " + name + " could not be read from master_item.tab" };
-      outcomes[name] = Math.max(creditValue(item.kind, 1, item.name), gameValue);
-      worth = Math.max(worth, outcomes[name]);
+      let gameValue = 0;
+      let maxUnits: number | undefined;
+      let stacks = false;
+      if (item.kind === "static_item") {
+        const data = await d.staticItemLoot(name, signal);
+        if (!data) return { why: "the value or charges of " + name + " could not be read from master_item.tab" };
+        ({ value: gameValue, maxUnits, stacks } = data);
+      } else {
+        components ??= d.read(LOOT_ROOT + "/component_data.tab", signal);
+        const table = await components;
+        maxUnits = table === undefined ? undefined : componentUnits(table, name);
+      }
+      if (maxUnits === undefined) return { why: "the drop size of " + name + " could not be read from component_data.tab" };
+      const unitValue = Math.max(creditValue(item.kind, 1, item.name), gameValue);
+      // Keep both the reservation and each settlement exact in JavaScript.
+      if (!Number.isSafeInteger(unitValue * maxUnits * LOOT_COUNT_MAX)) return { why: "the value of " + name + " is too large for the gift ledger" };
+      outcomes[name] = { unitValue, maxUnits, stacks };
+      worth = Math.max(worth, unitValue * maxUnits);
     }
     // Reserve space for the player, request id, level, count and table name.
     if (encodeQuery({ allow: names.join(",") }).length + 300 > QUERY_MAX_BYTES) return { why: "the checked rows do not fit in one bridge request" };
@@ -152,7 +194,14 @@ export function createLoot(d: LootDeps) {
 
 interface RollClaim {
   level: number;
-  outcomes: Readonly<Record<string, number>>;
+  outcomes: Readonly<Record<string, LootOutcome>>;
+}
+
+export interface LootDrop {
+  id: string;
+  outcome: string;
+  units: number;
+  stacks: boolean;
 }
 
 export function lootDelivery(
@@ -161,21 +210,30 @@ export function lootDelivery(
   roll: RollClaim,
   ok: boolean | undefined,
   detail: string | undefined,
-  objects: readonly string[] = [],
-): { made: number; value: number } | undefined {
+  objects: readonly string[] | undefined,
+): { drops: LootDrop[]; value: number } | undefined {
+  if (!objects) return undefined;
   if (ok !== true) {
-    return ok === false && !objects.length && detail?.startsWith("loot grant refused: ") ? { made: 0, value: 0 } : undefined;
+    return ok === false && !objects.length && detail?.startsWith("loot grant refused: ") ? { drops: [], value: 0 } : undefined;
   }
   const prefix = `rolled loot ${name} L${roll.level} x${objects.length} of ${count}:`;
-  if (!detail?.startsWith(prefix) || objects.length > count || new Set(objects).size !== objects.length) return undefined;
+  if (!detail?.startsWith(prefix) || objects.length > count) return undefined;
   const tail = detail.slice(prefix.length);
   const pairs = tail === "" ? [] : tail.startsWith(" ") ? tail.slice(1).split(" ") : [""];
   if (pairs.length !== objects.length) return undefined;
+  const drops: LootDrop[] = [];
   let value = 0;
   for (const [i, pair] of pairs.entries()) {
-    const [id, name, extra] = pair.split("=");
-    if (!id || !name || name === EMPTY || extra !== undefined || !OBJECT_ID.test(id) || id !== objects[i] || !Object.hasOwn(roll.outcomes, name)) return undefined;
-    value += roll.outcomes[name]!;
+    const match = /^([^=]+)=([^:=]+):([1-9][0-9]{0,4})$/.exec(pair);
+    if (!match || match[0] !== pair) return undefined;
+    const id = match[1]!;
+    const outcome = match[2]!;
+    const units = Number(match[3]);
+    if ((id !== "0" && (!OBJECT_ID.test(id) || (id.length === 19 && id > "9223372036854775807"))) || id !== objects[i] || !Object.hasOwn(roll.outcomes, outcome)) return undefined;
+    const { unitValue, maxUnits, stacks } = roll.outcomes[outcome]!;
+    if (units > maxUnits) return undefined;
+    drops.push({ id, outcome, units, stacks });
+    value += unitValue * units;
   }
-  return { made: objects.length, value };
+  return { drops, value };
 }

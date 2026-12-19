@@ -679,7 +679,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "Give a character something, like the blue frog or QA tool would. Kinds:",
           "- static_item: name from master_item.tab (catalog kind=item); count = how many (default 1).",
           "- template: name = an object template path, object/tangible/…/x.iff (catalog kind=template); count = how many.",
-          "- loot: roll count times on a reviewed table (catalog kind=loot). The maximum is 50 rolls or fewer if the table cannot fit that many drops in one answer. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown.",
+          "- loot: roll count times on a reviewed table (catalog kind=loot). The roll limits are 30 for woolamander, 34 for peko peko albatross, 38 for gurk king and 50 for each Krayt table. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown.",
           "- credits: count = the amount (to the bank). name not used.",
           "- skill: name = skill name (catalog kind=skill).",
           "- xp: name = the xp type (catalog kind=xp); count = the amount.",
@@ -691,7 +691,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           `Guards: at most ${GRANT_ITEM_MAX} objects per call. More than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, waits for a person's approval: ${PARKED}. Tell the player a person is being asked. ${protectedNote}`,
           BUDGET_NOTE(settings),
           `A crate of a resource (a template under ${RESOURCE_CRATE_FOLDER}) is refused for every mode but the developer's, and no approval changes that: ${CRATE_REFUSAL}.`,
-          "Journalled. Objects (static_item, template, loot, frog) can be removed with undo; credits, skills, xp and buffs are NOT undoable.",
+          "Journalled. Undo can remove static_item, template and frog objects. A loot grant records each drop and its units after stacking settles. Undo can remove individually identifiable single-unit loot that cannot autostack. It skips shared stacks and drops the game could no longer find. Credits, skills, xp and buffs have no undo.",
           `${BRIDGE_NOTE} Waits up to ${waitS} s.`,
         ].join("\n"),
         parameters: {

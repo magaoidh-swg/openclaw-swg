@@ -8,5 +8,8 @@ the selected columns, required-item columns where present, and all their rows.
 
 The `master_item.tab` entry comes from
 `sku.0/sys.server/compiled/game/datatables/item/master_item/master_item.tab`.
-It keeps the name and value cells in their original positions for each reachable
-static item, including blank values that default to zero.
+The master item and component data extracts are from
+`e91f0d9dce793e141dd7d31ad65dd67a7e05f9a0`. The master item extract keeps the
+name, charges, value and scripts in their original columns for each reachable
+static item. The component extract keeps the drop ranges for all three reachable
+component templates.

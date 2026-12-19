@@ -1594,12 +1594,22 @@ The initial loot catalog reads reviewed creature tables and named columns from t
 game's source files, then follows their item tables and nested columns. Every possible object
 must pass the same give check as a direct grant. Tables that add required drops, reach
 unreviewed item tables, or can produce quest, collection, dynamic or unread items are refused.
-For each roll, the budget reserves the highest reachable value. A static item counts at the
-greater of its ordinary gift value and the game's master item value. An unreadable value
-refuses the grant. The service checks the bridge's answer-size limit before sending, up to
-50 rolls per request. It settles the number and value of the objects the game reports and
-reads those IDs back from inventory. A pre-roll refusal releases the reservation. An
-uncertain result keeps it, and an identical retry checks for the result before doing anything.
+For each roll, the budget reserves the highest possible total value of one drop. Each unit of
+a static item uses the greater of its ordinary gift value and the game's master item value.
+Component units use the ordinary template gift value. The service reads static item charges
+and component drop ranges to bound the number of units per roll. An unreadable price or drop
+size refuses the grant. The answer-size limits are 30 rolls for woolamander, 34 for peko peko
+albatross, 38 for gurk king and 50 for either Krayt table.
+
+The bridge waits about three seconds for the game's stacking to settle. The gift record keeps
+every reported drop and its units, charges the budget for all units, and reads the distinct
+nonzero IDs back from inventory. Several drops can share an ID. A drop with ID `0` was made
+and counts against the budget even though the game could no longer find it. Undo removes
+only individually identifiable single-unit drops that cannot autostack. It explains each
+skipped drop, since the bridge can only destroy a whole object.
+
+A pre-roll refusal releases the reservation. An uncertain result keeps it, and an identical
+retry checks for a late result before sending another grant.
 
 Rolling requires a bridge that advertises
 [`lootGrant=1`](gm-bridge-protocol.md#direct-loot-grants-392) and checks the compiled tables

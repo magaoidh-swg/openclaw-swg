@@ -39,11 +39,19 @@ const SERVER_DATA = "data/sku.0/sys.server/compiled/game";
 const TABLES = "dsrc/sku.0/sys.server/compiled/game/datatables";
 export const MASTER_ITEM_TABLE = `${TABLES}/item/master_item/master_item.tab`;
 /** The stock value column is i[0]. An empty cell uses its zero default. */
-export function masterItemValue(cells: readonly string[]): number | undefined {
+export function masterItemLoot(cells: readonly string[]): { value: number; maxUnits: number; stacks: boolean } | undefined {
   const cell = cells[9]?.trim();
   if (cell === undefined || (cell !== "" && !/^-?\d+$/.test(cell))) return undefined;
   const value = Number(cell);
-  return Number.isInteger(value) && value >= -2_147_483_648 && value <= 2_147_483_647 ? value : undefined;
+  if (!Number.isInteger(value) || value < -2_147_483_648 || value > 2_147_483_647) return undefined;
+  const charges = cells[7]?.trim();
+  if (charges === undefined || !/^-?\d*$/.test(charges) || !Number.isSafeInteger(Number(charges))) return undefined;
+  const count = Number(charges);
+  return {
+    value,
+    maxUnits: count > 0 && count <= 500 ? count : 1,
+    stacks: cells[10]?.split(",").some((script) => script.trim() === "object.autostack") ?? false,
+  };
 }
 export const NO_TRADE_TABLES = [`${TABLES}/no_trade/no_trade_shared.tab`, `${TABLES}/no_trade/no_trade_removable.tab`] as const;
 export const REGION_TABLE = (planet: string) => `${TABLES}/region/region_${planet}.tab`;
@@ -75,7 +83,7 @@ export interface Fit {
   /** What is known of a place, reading its map on demand. */
   site(planet: string, x: number, z: number, signal?: AbortSignal): Promise<SiteFacts>;
   /** The value of a static item in master_item.tab. */
-  staticItemValue(name: string, signal?: AbortSignal): Promise<number | undefined>;
+  staticItemLoot(name: string, signal?: AbortSignal): Promise<ReturnType<typeof masterItemLoot>>;
   /** The whole answer for one name and one use, and the place when one is given. */
   answer(name: string, use: FitUse, at?: { planet: string; x: number; z: number }, signal?: AbortSignal): Promise<FitVerdict>;
   /** The first step that refuses an object for this use, in the catalog's words. */
@@ -223,9 +231,9 @@ export function createFit(d: FitDeps): Fit {
   const fit: Fit = {
     read,
     site,
-    async staticItemValue(name, signal) {
+    async staticItemLoot(name, signal) {
       const cells = await row(MASTER_ITEM_TABLE, 1, name, signal);
-      return cells ? masterItemValue(cells) : undefined;
+      return cells ? masterItemLoot(cells) : undefined;
     },
     async answer(name, use, at, signal) {
       let r = await read(name, signal);

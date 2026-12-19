@@ -7,9 +7,10 @@ a release gives that heading its version and starts an empty one.
 ## Unreleased
 
 - **Direct loot grants** (#392). The NGE catalog lists reviewed loot tables and the maximum
-  value of one roll. When a game bridge advertises `lootGrant=1`, direct grants reserve
-  the higher of the game and service values for the most valuable drop on each roll. The
-  service enforces each table’s roll limit and accounts for the drops the game reports.
+  value of one roll, including all charges or stack units. The service enforces each table’s
+  roll limit and waits for stacking to settle. It records every drop and its units, including
+  drops that share an object ID or that the game could no longer find. Undo skips any drop
+  whose units cannot be removed safely.
 - **Chronicle relics** (#393). Retrieve gives instructions for using a find task. The driver
   validates performance types and can write Perform tasks when the game's bridge advertises
   `chroniclePerform=1`. The driver identifies Perform and Retrieve by the relic collection.

@@ -541,7 +541,7 @@ export function createGm(d: GmDeps) {
       const result = await d.exec(["cat", "--", d.mainPath(relative)], { allowFail: true }, signal).catch(() => undefined);
       return result?.code === 0 ? result.stdout : undefined;
     },
-    staticItemValue: fit.staticItemValue,
+    staticItemLoot: fit.staticItemLoot,
     refusal: (name, signal) => fit.objectRefusal(name, "give", signal),
   });
   /** The game's names as rows a form picks from (lookup.ts, #432). */
@@ -1425,12 +1425,12 @@ export function createGm(d: GmDeps) {
   const grantPrefix = (player: string) => `${UNSETTLED_GRANT_PREFIX}${player.toLowerCase()}:`;
   const grantKey = (player: string, item: GiftItem) => `${grantPrefix(player)}${item.kind}:${item.name ?? ""}:${item.amount}`;
   const activeGrants = new Set<string>();
-  async function settleGrantGift(store: Store, was: UnsettledGrant, made: number, value?: number): Promise<void> {
+  async function settleGrantGift(store: Store, was: UnsettledGrant, made: number, value?: number, text?: string): Promise<void> {
     const promise = was.promise ?? (await store.gifts({ ref: `grant:${was.id}`, states: ["promised"], limit: 1 }))[0]?.n;
     if (promise === undefined) return;
     const { item } = was;
     await store.settleGift(promise, made > 0 ? "given" : "dropped", d.iso(),
-      made > 0 && (value !== undefined || made !== item.amount) ? { amount: made, value: value ?? creditValue(item.kind, made, item.name) } : undefined);
+      made > 0 && (value !== undefined || made !== item.amount) ? { amount: made, value: value ?? creditValue(item.kind, made, item.name), text } : undefined);
   }
 
   const unsettledNote = (id: string) => `not yet recorded as given: counted against the budgets until its result is read. The same grant is not sent again while its result is unknown (request ${id})`;
@@ -1473,17 +1473,25 @@ export function createGm(d: GmDeps) {
   async function settleLoot(store: Store, key: string, raw: string, was: UnsettledGrant, player: string, ev: AgentEvent, signal?: AbortSignal): Promise<string[]> {
     const delivery = lootDelivery(was.item.name!, was.item.amount, was.loot!, ev.ok, ev.detail, ev.objects);
     if (!delivery) return [`the game did not return a checked list of the objects made. ${unsettledNote(was.id)}`];
+    const { drops, value } = delivery;
+    const made = drops.length;
+    const missing = drops.filter((drop) => drop.id === "0").length;
+    const notFindable = missing ? `${missing} of ${made} drop(s) were made but could not be found after stacking.` : "";
+    const text = [ev.detail, notFindable].filter(Boolean).join(" ");
+    await settleGrantGift(store, was, made, value, text);
     const entry = journal.find((entry) => entry.id === was.id);
     if (entry) {
+      entry.loot = { drops };
       applyResult(entry, ev);
-      if (ev.detail) entry.detail = ev.detail;
-      if (!delivery.made) entry.undoable = false;
+      entry.detail = text;
+      if (!made) entry.undoable = false;
       save();
     }
-    await settleGrantGift(store, was, delivery.made, delivery.value);
     await store.kvSwap(key, raw, undefined);
-    const lines = [delivery.made ? `recorded as given: ${delivery.made} of ${was.item.amount}, worth ${fmt(delivery.value)} credits` : "the game gave nothing, and nothing is recorded as given"];
-    if (ev.objects?.length) lines.push(await inventoryReadBack(player, ev.objects, signal));
+    const lines = [made ? `recorded as given: ${made} of ${was.item.amount}, worth ${fmt(value)} credits` : "the game gave nothing, and nothing is recorded as given"];
+    if (notFindable) lines.push(notFindable);
+    const ids = [...new Set(drops.map((drop) => drop.id).filter((id) => id !== "0"))];
+    if (ids.length) lines.push(await inventoryReadBack(player, ids, signal, "reported"));
     return lines;
   }
 
@@ -1517,19 +1525,19 @@ export function createGm(d: GmDeps) {
   }
 
   /** Are a grant's new objects in the character's inventory now (#557): the bridge's inventory lists the first 60. */
-  async function inventoryReadBack(player: string, ids: readonly string[], signal?: AbortSignal): Promise<string> {
+  async function inventoryReadBack(player: string, ids: readonly string[], signal?: AbortSignal, kind = "new"): Promise<string> {
     try {
       const text = await readVerb("inventory", { player: playerArg(player) }, signal);
       const listed = /inventory (\d+) item\(s\):(.*)/.exec(text);
-      if (!listed) return `read back: ${player}'s inventory answered in words this server does not read, so where the ${ids.length} new object(s) are is not known`;
+      if (!listed) return `read back: ${player}'s inventory answered in words this server does not read, so where the ${ids.length} ${kind} object(s) are is not known`;
       const have = new Set([...(listed[2] ?? "").matchAll(/(\d+)=/g)].map((m) => m[1]));
       const there = ids.filter((id) => have.has(id));
       const missing = ids.filter((id) => !have.has(id));
       const more = Number(listed[1]) > 60;
-      if (!missing.length) return `read back: all ${ids.length} new object(s) are in ${player}'s inventory (${ids.join(", ")})`;
-      return `read back: ${there.length} of ${ids.length} new object(s) are in ${player}'s inventory; ${missing.join(", ")} ${more ? "are not among the first 60 objects the game lists, so where they are is not known" : "are not there (moved, used or destroyed since)"}`;
+      if (!missing.length) return `read back: all ${ids.length} ${kind} object(s) are in ${player}'s inventory (${ids.join(", ")})`;
+      return `read back: ${there.length} of ${ids.length} ${kind} object(s) are in ${player}'s inventory; ${missing.join(", ")} ${more ? "are not among the first 60 objects the game lists, so where they are is not known" : "are not there (moved, used or destroyed since)"}`;
     } catch (e) {
-      return `read back: ${player}'s inventory could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 160)}), so whether the ${ids.length} new object(s) arrived is not known`;
+      return `read back: ${player}'s inventory could not be read (${(e instanceof Error ? e.message : String(e)).slice(0, 160)}), so whether the ${ids.length} ${kind} object(s) arrived is not known`;
     }
   }
 
@@ -1620,7 +1628,7 @@ export function createGm(d: GmDeps) {
   }
 
   function applyResult(entry: JournalEntry, ev: AgentEvent | undefined): void {
-    if (!ev) return;
+    if (!ev || (entry.loot && !entry.loot.drops)) return;
     entry.ok = ev.ok !== false;
     if (ev.objects?.length) entry.objects = ev.objects;
   }
@@ -1660,18 +1668,21 @@ export function createGm(d: GmDeps) {
   ): Promise<Placed & { event?: AgentEvent }> {
     accepted(method, reply);
     const e = record({ t: d.iso(), id: reply.id, ...entry });
-    const ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
+    // Loot settles after three seconds, plus dispatch and event polling.
+    const waitMs = entry.loot ? Math.max(s.resultWaitMs, 4500) : s.resultWaitMs;
+    const ev = await d.waitResult(reply.id, waitMs, signal);
     applyResult(e, ev);
     const lines = [`${method} ${reply.id} accepted: ${entry.detail}`];
     if (ev) lines.push(`result: ${formatEvent(ev)}`);
     if (ev && meaning) lines.push(meaning(ev));
     else if (!ev) {
       lines.push(
-        `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (events types=result, journal).` +
-          (entry.undoable ? " undo looks the objects up in the events file when it runs." : ""),
+        `no result within ${Math.round(waitMs / 1000)} s; it may still arrive (events types=result, journal).` +
+          (entry.undoable && !entry.loot ? " undo looks the objects up in the events file when it runs." : ""),
       );
     }
-    if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with undo id=${reply.id}`);
+    if (entry.loot) lines.push("journalled");
+    else if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with undo id=${reply.id}`);
     else lines.push("journalled (not undoable)");
     return { text: lines.join("\n"), id: reply.id, ...(ev ? { ok: ev.ok !== false, event: ev } : {}), ...(ev?.detail ? { detail: ev.detail } : {}), objects: ev && ev.ok !== false ? (ev.objects ?? []) : [] };
   }
@@ -2753,7 +2764,7 @@ export function createGm(d: GmDeps) {
           sending = true;
           const reply = await d.bridge(method, params, signal);
           if (!reply.ok) sending = false; // the bridge explicitly refused the request
-          const sent = await sentResult(method, reply, { tool: "grant", player, detail, undoable }, signal);
+          const sent = await sentResult(method, reply, { tool: "grant", player, detail, undoable, ...(was.loot ? { loot: {} } : {}) }, signal);
           const lines = [sent.text];
           if (sent.ok === undefined) return `${sent.text}\n${unsettledNote(was.id)}`;
           if (was.loot && sent.event) {
@@ -2998,6 +3009,29 @@ export function createGm(d: GmDeps) {
           code: target.undoCode,
         });
         return `${evalHead(r, `undo of ${target.id}, eval`)}\n${clipResult(r.text)}`;
+      }
+      if (target.loot) {
+        const drops = target.loot.drops;
+        if (!drops) return `cannot undo ${target.id} until its loot result is checked. Repeat the original grant to read the result without rolling again.`;
+        const repeated = new Set<string>();
+        const seen = new Set<string>();
+        for (const { id } of drops) {
+          if (seen.has(id)) repeated.add(id);
+          seen.add(id);
+        }
+        const refused: string[] = [];
+        const safe: string[] = [];
+        for (const { id, outcome, units, stacks } of drops) {
+          if (id === "0") refused.push(`Cannot undo ${outcome} (${units} unit(s)): the game could not find the drop after stacking.`);
+          else if (repeated.has(id) || stacks || units > 1) refused.push(`Cannot undo ${outcome} (${units} unit(s) at ${id}): the bridge cannot remove just the units from this grant.`);
+          else safe.push(id);
+        }
+        if (safe.length) {
+          const oids = safe.join(",");
+          const undone = await sentVerb("destroy", { oids }, { tool: "undo", player: target.player, detail: `destroy ${oids} (loot grant ${target.id})`, undoable: false, undoes: target.id }, signal);
+          refused.push(undone.text);
+        }
+        return refused.join("\n");
       }
       if (!target.objects?.length) {
         applyResult(target, await d.findResult(target.id, signal));

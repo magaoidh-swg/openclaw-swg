@@ -12,13 +12,19 @@ import type { Gift, GiftFilter, GiftSource, Store, StoryStart } from "./store.js
 
 export const UNSETTLED_GRANT_PREFIX = "grant:unsettled:";
 
+export interface LootOutcome {
+  unitValue: number;
+  maxUnits: number;
+  stacks: boolean;
+}
+
 export interface UnsettledGrant {
   id: string;
   t: string;
   detail: string;
   item: GiftItem;
   promise?: number;
-  loot?: { level: number; outcomes: Readonly<Record<string, number>> };
+  loot?: { level: number; outcomes: Readonly<Record<string, LootOutcome>> };
 }
 
 /** The web gift lists show which promises are awaiting a grant result and give the request id. */
