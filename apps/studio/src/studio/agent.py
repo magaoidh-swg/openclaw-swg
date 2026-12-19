@@ -103,6 +103,7 @@ class ChatRunner(Protocol):
         *,
         page: PageTools | None = None,
         seen: PageState | None = None,
+        saves: bool = False,
     ) -> AsyncIterator[ChatEvent]: ...
 
 
@@ -371,6 +372,7 @@ class StrandsRunner:
         *,
         page: PageTools | None = None,
         seen: PageState | None = None,
+        saves: bool = False,
     ) -> AsyncIterator[ChatEvent]:
         if self._given:
             pass
@@ -384,8 +386,8 @@ class StrandsRunner:
                 await asyncio.to_thread(self.connect)
         if self._client is None and not self._given:
             raise RuntimeError(f"the authoring agent is not available: {self._problem}")
-        # Only a turn of the Studio page holds a tool that saves (#481); a turn with page tools holds them (#433, #481)
-        saves = seen is not None and seen.drafts
+        # The service authorizes draft tools for this turn. A form turn only holds read and page tools.
+        saves = saves and page is None
         agent = Agent(
             model=self._model or build_model(choice),
             tools=tools_for(self._tools, page, saves=saves),
@@ -394,7 +396,7 @@ class StrandsRunner:
                 instructions,
                 lessons,
                 form_rules(page) if page else None,
-                page_rules(seen, page.names if page else ()),
+                page_rules(seen, page.names if page else (), saves=saves),
             ),
             messages=cast(
                 "Any", [{"role": turn.role, "content": [{"text": turn.text}]} for turn in history if turn.text]

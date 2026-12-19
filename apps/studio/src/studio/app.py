@@ -12,9 +12,12 @@ import re
 import time
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import httpx
 from assistant_stream import RunController, create_run
@@ -92,7 +95,7 @@ from studio.news import NewsReply, NewsRequest
 from studio.news import asked as news_asked
 from studio.news import clean as news_clean
 from studio.news import instructions as news_instructions
-from studio.page import PageState
+from studio.page import TOOL_NAME, TOOLS_MAX, PageState
 from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
 from studio.review import ReviewLink, ReviewRunner
 from studio.review import builtin_prompt as review_prompt
@@ -208,10 +211,9 @@ class ChatRequest(BaseModel):
         default=None,
         description="The model chosen in the chat for this conversation. Without it, the job's model from Settings.",
     )
-    tools: dict[str, OfferedTool] = Field(
-        default_factory=dict[str, OfferedTool],
-        description="The tools the page runs itself: only those its page declares are taken (#433, #481).",
-    )
+    owner: UUID | None = Field(default=None, description="The browser runtime that owns a waiting turn.")
+    # assistant-ui includes the tool specifications. Only their names are used.
+    tools: dict[Annotated[str, Field(pattern=TOOL_NAME)], JsonValue] = Field(default_factory=dict, max_length=TOOLS_MAX)
     form: FormState | None = Field(default=None, description="The form this turn comes from, as it is now.")
     page: PageState | None = Field(
         default=None,
@@ -1011,6 +1013,8 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     choice: ModelChoice,
     live: LivePrompt | None = None,
     seen: PageState | None = None,
+    *,
+    saves: bool = False,
 ) -> None:
     """Run one turn: send what the agent does to the browser as it happens, then store the turn."""
     text: list[str] = []
@@ -1028,6 +1032,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
             live.text if live else None,
             [lesson.text for lesson in live.lessons] if live else (),
             seen=seen,
+            saves=saves,
         ):
             match event:
                 case Used():
@@ -1076,6 +1081,7 @@ FORM_TURN_GONE = (
     "The turn that was filling this form has ended: it waited too long for the page, or the Studio was restarted."
     " Nothing was saved. Describe what you want again."
 )
+OTHER_TAB = "Wait for the Writer to finish in the other tab before sending a message here."
 FORM_TURN_BUSY = "This form's turn is being answered already. Wait for it to end, then ask again."
 
 
@@ -1088,7 +1094,6 @@ def form_timed_out(seconds: float) -> str:
 
 async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     turn: FormTurn,
-    parked: dict[str, FormTurn],
     runner: ChatRunner,
     db: Database,
     conversation_id: str,
@@ -1144,8 +1149,6 @@ async def form_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
         text.append(f"\n\n(The authoring agent stopped: {problem})")
         turn.frames.put_nowait(Failed(problem))
     finally:
-        if parked.get(conversation_id) is turn:
-            del parked[conversation_id]
         # the time the page took to answer is not the model's
         await record_call(db, choice, began + turn.waited, used, failed, prompt=live.words() if live else None)
         if turn.timed_out:
@@ -1201,16 +1204,23 @@ async def serve_form_turn(controller: RunController, turn: FormTurn) -> None:  #
         turn.serving = False
 
 
+@dataclass
+class ActiveTurn:
+    owner: UUID | None
+    form: FormTurn | None = None
+
+
 @asynccontextmanager
-async def form_turns(app: FastAPI) -> AsyncGenerator[None]:
-    """The turns that wait for a page, by conversation. They are ended, and stored, before the Studio stops."""
-    parked: dict[str, FormTurn] = {}
-    app.state.form_turns = parked
+async def writer_turns(app: FastAPI) -> AsyncGenerator[None]:
+    """Keep the active turn of each conversation until its answer is stored."""
+    active: dict[str, ActiveTurn] = {}
+    app.state.writer_turns = active
     try:
         yield
     finally:
-        for turn in list(parked.values()):
-            await turn.stop()
+        for turn in list(active.values()):
+            if turn.form is not None:
+                await turn.form.stop()
 
 
 def go_on(turn: FormTurn | None, body: ChatRequest, tools: Mapping[str, OfferedTool]) -> DataStreamResponse:
@@ -1237,6 +1247,7 @@ def go_on(turn: FormTurn | None, body: ChatRequest, tools: Mapping[str, OfferedT
     async def serve(controller: RunController) -> None:
         await serve_form_turn(controller, turn)
 
+    turn.serving = True
     return DataStreamResponse(create_run(serve))
 
 
@@ -1274,71 +1285,110 @@ async def chat_model(
     return choice
 
 
+async def keep_writer_ask(
+    request: Request, settings: Settings, body: ChatRequest, prompt: str, choice: ModelChoice
+) -> tuple[list[Turn], LivePrompt | None]:
+    db = _database(request)
+    # The stored conversation is the history the agent reads.
+    earlier = await db.messages(body.conversation, settings.history_limit)
+    history = [
+        Turn(
+            role=message.role,
+            text=remembered(message.text, message.parts) if message.role == "assistant" else message.text,
+        )
+        for message in earlier
+    ]
+    await db.add_message(body.conversation, "user", prompt, [])
+    if body.tools and body.form is not None:
+        await db.forget_form_asks(datetime.now(UTC) - FORM_ASK_KEPT)
+    if not earlier:
+        await db.rename_conversation(body.conversation, prompt[:TITLE_FROM_FIRST_MESSAGE])
+    slot = EDITABLE.get(choice.job)
+    live = await live_prompt(request.app.state.core, settings.core_url, runner_secret(settings), slot) if slot else None
+    return history, live
+
+
+def request_page_tools(body: ChatRequest) -> dict[str, OfferedTool]:
+    try:
+        return offered(body.tools.keys(), body.page, body.form)
+    except FormToolRefused as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+async def writer_reply(
+    request: Request, settings: Settings, body: ChatRequest, *, saves: bool = False
+) -> DataStreamResponse:
+    db = _database(request)
+    conversation = await db.get_conversation(body.conversation)
+    if conversation is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no such conversation")
+    active: dict[str, ActiveTurn] = request.app.state.writer_turns
+    previous = active.get(conversation.id)
+    if previous is not None and (body.owner is None or previous.owner != body.owner):
+        raise HTTPException(status.HTTP_409_CONFLICT, OTHER_TAB)
+    page_tools = request_page_tools(body)
+    waiting = previous.form if previous else None
+    if body.messages and body.messages[-1].role == "tool":
+        return go_on(waiting, body, page_tools)
+    if previous is not None and (waiting is None or waiting.serving):
+        raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_BUSY)
+    if saves and (page_tools or body.form is not None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Use the Writer panel to work on this form.")
+    prompt = last_user_text(body.messages)
+    if not prompt:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "the message is empty")
+
+    # Claim the conversation before the next await, including while an earlier turn is being stored.
+    current = ActiveTurn(body.owner)
+    active[conversation.id] = current
+
+    def release() -> None:
+        if active.get(conversation.id) is current:
+            del active[conversation.id]
+
+    try:
+        if waiting is not None:
+            await waiting.stop()
+        choice = await chat_model(request, settings, body, conversation)
+        history, live = await keep_writer_ask(request, settings, body, prompt, choice)
+        runner = _runner(request)
+        if page_tools:
+            turn = FormTurn(page_tools, body.form, settings.form_wait_s, body.page)
+            turn.serving = True
+            current.form = turn
+
+            async def run_form() -> None:
+                try:
+                    await form_turn(turn, runner, db, conversation.id, history, prompt, choice, live, body.page)
+                finally:
+                    release()
+
+            turn.task = asyncio.create_task(run_form())
+
+            return DataStreamResponse(create_run(partial(serve_form_turn, turn=turn)))
+
+        async def run(controller: RunController) -> None:
+            try:
+                await stream_turn(
+                    controller, runner, db, conversation.id, history, prompt, choice, live, body.page, saves=saves
+                )
+            finally:
+                release()
+
+        return DataStreamResponse(create_run(run))
+    except Exception, asyncio.CancelledError:
+        release()
+        raise
+
+
 def chat_routes(api: APIRouter, settings: Settings) -> None:
     @api.post("/chat")
     async def chat(request: Request, _: Operator, body: Annotated[ChatRequest, Body()]) -> DataStreamResponse:
-        db = _database(request)
-        runner = _runner(request)
-        conversation = await db.get_conversation(body.conversation)
-        if conversation is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "no such conversation")
-        try:
-            page_tools = offered(body.tools, body.page)
-        except FormToolRefused as error:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
-        parked: dict[str, FormTurn] = request.app.state.form_turns
-        waiting = parked.get(conversation.id)
-        if body.messages and body.messages[-1].role == "tool":
-            return go_on(waiting, body, page_tools)
-        if waiting is not None:
-            # The person asked again while a turn waited for the page: that turn ends here, and is stored.
-            await waiting.stop()
-        prompt = last_user_text(body.messages)
-        if not prompt:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "the message is empty")
-        choice = await chat_model(request, settings, body, conversation)
-        # The stored conversation is the history the agent reads, not what the browser sent.
-        earlier = await db.messages(conversation.id, settings.history_limit)
-        history = [
-            Turn(
-                role=message.role,
-                text=remembered(message.text, message.parts) if message.role == "assistant" else message.text,
-            )
-            for message in earlier
-        ]
-        # An ask that comes with a form is a turn of the person's one conversation, like any other (#481): it is
-        # stored as theirs. The conversations a form's box made for itself before that are marked (FORM_PART, #480),
-        # nobody sees them and so nobody would delete one: the next ask from a form removes those a day old.
-        await db.add_message(conversation.id, "user", prompt, [])
-        if page_tools and body.form is not None:
-            await db.forget_form_asks(datetime.now(UTC) - FORM_ASK_KEPT)
-        if not earlier:
-            await db.rename_conversation(conversation.id, prompt[:TITLE_FROM_FIRST_MESSAGE])
+        return await writer_reply(request, settings, body)
 
-        # The prompt of the job as it is live now, read at the start of the run and recorded with it.
-        slot = EDITABLE.get(choice.job)
-        live = (
-            await live_prompt(request.app.state.core, settings.core_url, runner_secret(settings), slot)
-            if slot
-            else None
-        )
-
-        if page_tools:
-            turn = FormTurn(page_tools, body.form, settings.form_wait_s, body.page)
-            parked[conversation.id] = turn
-            turn.task = asyncio.create_task(
-                form_turn(turn, parked, runner, db, conversation.id, history, prompt, choice, live, body.page)
-            )
-
-            async def fill(controller: RunController) -> None:
-                await serve_form_turn(controller, turn)
-
-            return DataStreamResponse(create_run(fill))
-
-        async def run(controller: RunController) -> None:
-            await stream_turn(controller, runner, db, conversation.id, history, prompt, choice, live, body.page)
-
-        return DataStreamResponse(create_run(run))
+    @api.post("/write")
+    async def write(request: Request, _: Operator, body: Annotated[ChatRequest, Body()]) -> DataStreamResponse:
+        return await writer_reply(request, settings, body, saves=True)
 
 
 def settle_runner(runner: StrandsRunner, jobs: frozenset[JobId] | None) -> None:
@@ -1415,12 +1465,12 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
         try:
             if database is not None:
                 app.state.db = database
-                async with answering(app, settings, client, turn_tools), form_turns(app):
+                async with answering(app, settings, client, turn_tools), writer_turns(app):
                     yield
             else:
                 async with Database.open(settings.database_url) as db:
                     app.state.db = db
-                    async with answering(app, settings, client, turn_tools), form_turns(app):
+                    async with answering(app, settings, client, turn_tools), writer_turns(app):
                         yield
         finally:
             if settling is not None:

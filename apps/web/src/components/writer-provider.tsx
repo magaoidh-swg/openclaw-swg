@@ -50,6 +50,8 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const atStudio = !panelOn(pathname);
+  // This runtime survives navigation but a second tab creates its own owner.
+  const [owner] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""));
   const [first] = useState(kept);
   const [open, setOpenState] = useState(first.open);
   const [focus, setFocus] = useState(false);
@@ -198,14 +200,15 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     }
     onForm.current = Boolean(held);
     if (!talking.current) talk((await studio.create("New conversation")).id);
-    const lent = own ? undefined : held && heldHere(held) ? held : undefined;
-    const shown = lent?.form();
+    const lent = held && heldHere(held) ? held : undefined;
+    const form = lent?.form();
+    const shown = form && own ? { ...form, suggestion: own.field } : form;
     offer.current = { path: where.current, ...(lent && shown ? { form: { kind: shown.kind, ...(shown.entry !== undefined ? { entry: shown.entry } : {}) } } : {}) };
     const page = pageOf(where.current, [...facts.current.values()], shown, offeredNow(own, held).map((tool) => tool.name));
-    return turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: lent && shown ? { job: lent.job, shown } : undefined, own, ...(page ? { page } : {}) });
-  }, [talk]);
+    return { owner, ...turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: lent && shown ? { job: lent.job, shown } : undefined, own, ...(page ? { page } : {}) }) };
+  }, [owner, talk]);
   const runtime = useDataStreamRuntime({
-    api: "/studio/chat",
+    api: atStudio ? "/studio/write" : "/studio/chat",
     protocol: "data-stream",
     credentials: "same-origin",
     body,

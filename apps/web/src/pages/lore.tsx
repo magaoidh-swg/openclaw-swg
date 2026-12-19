@@ -732,7 +732,7 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
         if (!writer || !tool || asking) return;
         askedFor.current = field;
         setAsking(field);
-        writer.ask(suggestAsk(field), { job: "suggest", tools: [tool] });
+        writer.ask(suggestAsk(field), { job: "suggest", field, tools: [tool] });
       },
       busy: writerBusy || asking !== undefined,
       asking,

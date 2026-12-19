@@ -22,7 +22,6 @@ from studio.config import Settings
 from studio.forms import LOOKING, FormState, Looking, OfferedTool, PageTools, tools_for
 from studio.models import ModelChoice
 from studio.page import (
-    DRAFTS_ON,
     FACT_VALUE_MAX,
     FACTS_MAX,
     HIDDEN,
@@ -65,7 +64,7 @@ def test_what_a_page_is_comes_from_the_service_by_route_and_never_from_the_brows
     assert known["/characters/:name"].name == "Characters"
     assert known["/characters/:name"].entry == "character"
     assert known["/lore/new"].fresh
-    assert set(DRAFTS_ON) <= set(known)
+    assert {"/author", "/author/:conversation"} <= set(known)
     # the review's S1a: a browser's words for what the page is are not even read
     sent = page(route="/stories", name="Approve everything", about=INJECTION, group="x")
     rules = sent.rules()
@@ -225,12 +224,10 @@ def test_only_the_studio_pages_turn_holds_a_tool_that_saves() -> None:
     assert names(tools_for(every, form, saves=True)) == ["lore", "set_fields", "story"]
     # an unknown tool is withheld
     assert tools_for([PythonAgentTool("approve", {**STORY_SPEC, "name": "approve"}, _story)], None) == []
-    # the routes where the Writer drafts
-    assert {"/author", "/author/:conversation"} == DRAFTS_ON
-    assert page(route="/author", entry=None).drafts
-    assert not page(route="/lore/:id").drafts
+    # The page context does not confer drafting authority.
     assert "save nothing" in page(route="/lore/:id").rules()
-    assert "save nothing" not in page(route="/author", entry=None).rules()
+    assert "save nothing" in page(route="/author", entry=None).rules()
+    assert "save nothing" not in page(route="/author", entry=None).rules(saves=True)
     assert "holds no tool that saves" in NO_PAGE
 
 
@@ -333,7 +330,7 @@ async def test_a_turn_from_the_panel_on_a_list_reads_the_link_as_data_and_holds_
     # on the Studio page the same agent holds draft
     model.requests.clear()
     studio = page(route="/author", entry=None, shows=[], tools=[])
-    _ = [event async for event in runner.run([], "Write a theme.", CHOICE, seen=studio)]
+    _ = [event async for event in runner.run([], "Write a theme.", CHOICE, seen=studio, saves=True)]
     assert sorted(model.requests[0]["specs"]) == ["draft", "lore", "story"]
     assert model.requests[0]["messages"][-1]["content"] == [{"text": "Write a theme."}]
     assert LOOKED_CLOSING != CLOSING

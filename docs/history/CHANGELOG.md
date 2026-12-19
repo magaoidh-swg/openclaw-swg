@@ -6,6 +6,9 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Writer draft intent and shared conversations** (#576). The Studio composer sends an explicit
+  write action. The panel uses read tools and the page tools defined by the service. A second tab
+  gets a conflict while the Writer is working on the conversation in the first tab.
 - **Direct loot grants** (#392). The NGE catalog lists reviewed loot tables and the maximum
   value of one roll, including all charges or stack units. The service enforces each table’s
   roll limit and waits for stacking to settle. It records every drop and its units, including

@@ -13,10 +13,8 @@
 
 Nothing secret: a part named like a secret is dropped and anything shaped like a key is hidden, here as in the page.
 
-And the tools of the turn: only on the Studio page itself (``DRAFTS_ON``) does the Writer hold a tool that saves.
-From the panel on any other page it looks and answers (``forms.looking``): the agent saves nothing and approves
-nothing from the panel. The page tools a request may offer are the route's in ``pages.json`` (step 3): a page added
-later offers its tools by declaring them in the web application's registry, with no change here.
+The route supplies context. The chat service authorizes a turn that saves through the write endpoint.
+Page tools are also defined in the generated registry, and browser requests only offer them by name.
 """
 
 import json
@@ -24,7 +22,7 @@ import re
 from collections.abc import Collection, Mapping
 from functools import cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 from strands.types.content import ContentBlock
@@ -38,9 +36,6 @@ FACT_NAME_MAX = 40
 FACT_VALUE_MAX = 400
 TOOLS_MAX = 40
 TOOL_NAME = r"^[a-z_]{2,40}$"
-
-# The routes where the Writer drafts: the Studio page and a conversation on it. Everywhere else it saves nothing.
-DRAFTS_ON = frozenset({"/author", "/author/:conversation"})
 
 # A part named so holds a secret, and is never shown to the model.
 SECRET_NAME = re.compile(r"pass(word|phrase)?|secret|token|credential|cookie|api[\s_-]?key|\bkeys?\b", re.IGNORECASE)
@@ -92,10 +87,15 @@ class PageInfo(BaseModel):
 
 
 @cache
+def registry() -> dict[str, Any]:
+    """The generated page descriptions and tool definitions shipped with the Studio."""
+    return json.loads(PAGES_FILE.read_text(encoding="utf-8"))
+
+
+@cache
 def pages() -> dict[str, PageInfo]:
-    """Every page of the web application, by its route (``bun run gen`` writes the file)."""
-    raw = json.loads(PAGES_FILE.read_text(encoding="utf-8"))
-    return {route: PageInfo.model_validate(info) for route, info in raw.items()}
+    """Every page of the web application, by its route."""
+    return {route: PageInfo.model_validate(info) for route, info in registry()["pages"].items()}
 
 
 def unkeyed(text: str) -> str:
@@ -186,12 +186,7 @@ class PageState(BaseModel):
     def info(self) -> PageInfo:
         return pages()[self.route]
 
-    @property
-    def drafts(self) -> bool:
-        """Whether the Writer may save on this page: only on the Studio page."""
-        return self.route in DRAFTS_ON
-
-    def rules(self, registered: Collection[str] = ()) -> str:
+    def rules(self, registered: Collection[str] = (), *, saves: bool = False) -> str:
         """The page's section of the system prompt: only what the service knows of it, and what the turn holds."""
         info = self.info
         lines = [
@@ -213,7 +208,7 @@ class PageState(BaseModel):
         lines.append(
             "- The page tools of this turn: " + (", ".join(sorted(registered)) if registered else "none") + "."
         )
-        if not self.drafts:
+        if not saves:
             lines.append(NO_SAVING)
         return "\n".join(lines)
 
@@ -252,9 +247,11 @@ NO_PAGE = (
 )
 
 
-def page_rules(seen: PageState | None, registered: Collection[str] = ()) -> str:
-    """The section of the system prompt about where the person is: the page as the service knows it, or none."""
-    return seen.rules(registered) if seen is not None else NO_PAGE
+def page_rules(seen: PageState | None, registered: Collection[str] = (), *, saves: bool = False) -> str:
+    """The page context and the turn's service-authorized capabilities."""
+    if seen is not None:
+        return seen.rules(registered, saves=saves)
+    return "" if saves else NO_PAGE
 
 
 def message(prompt: str, seen: PageState | None, form: Mapping[str, object] | None = None) -> str | list[ContentBlock]:

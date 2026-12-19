@@ -64,7 +64,7 @@ describe("the registry of pages", () => {
     expect(pages["/lore/new"]).toMatchObject({ name: "Lore", entry: "lore entry", fresh: true });
     expect(pages["/tools/:name"]).toMatchObject({ name: "Tools", entry: "tool" });
     const studio = readFileSync(new URL("../../apps/studio/src/studio/pages.json", import.meta.url), "utf8");
-    expect(JSON.parse(studio)).toEqual(pages);
+    expect(JSON.parse(studio).pages).toEqual(pages);
   });
 
   it("declares what an entry is called where the route names one, and offers tools only where a form is", () => {

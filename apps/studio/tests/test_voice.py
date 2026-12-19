@@ -165,6 +165,7 @@ class NoRunner:
         lessons: Sequence[str] = (),
         page: object = None,
         seen: object = None,
+        saves: bool = False,
     ) -> AsyncIterator[ChatEvent]:
         del history, prompt, choice
         return

@@ -31,12 +31,14 @@ source for how Strands is used, and this skill does not repeat it.
   `offered` in `forms.py`), and on such a turn the Writer does not hold `draft`. The agent still never saves and
   never approves. A page that changes in the middle of a turn brings its own tools: `FormTurn.moved` swaps them into
   the agent's registry (`PageTools.swap`) and tells the Writer what the page is from `pages.json`.
-- **Only the Studio page's turn saves** (#481). `tools_for(..., saves=...)` in `forms.py` gives the role's tools as
-  they are only to a turn whose request names a route of `DRAFTS_ON` in `page.py` (`/author`,
-  `/author/:conversation`). Every other turn (the panel on any page, a form's turn, a request with no page) holds
+- **The explicit write action saves** (#576). An authenticated request to `/studio/write` is the
+  Studio composer's action and grants the author role's tools. A reported route gives the model
+  context. Every read turn at `/studio/chat` holds
   only `LOOKING`: tools whose handler is a pure read, and of `story`, `news`, `arc` and `resources` only the actions that are (each handler read: `story brief`, `approval`, `arc list`/`read` and `resources refresh`/`richest` write, so they are not there) (`Looking`
   refuses another action before it reaches the service). A tool the role gains is withheld from those turns until it
   is listed there as one that looks; a tool that writes is never listed.
+- **A conversation has one active turn.** The browser runtime supplies its owner ID. A different
+  owner gets a conflict while a turn is active. Only that turn's owner can send its page tool answer.
 - **A plain Strands `Agent`, built for each turn**, no pre-assembled harness (it would bring a shell
   and file tools). The authoring chat gives it its stored conversation as messages. The runner's
   turns keep theirs with Strands' own `SnapshotSessionManager` over `ServiceStorage` and summarise

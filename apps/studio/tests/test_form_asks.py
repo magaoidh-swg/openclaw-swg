@@ -57,7 +57,7 @@ FORM_TOOLS_THEN = (
 # What a form's box posts with an ask: the one tool of a suggestion, the form as it is, and the page it is on.
 FROM_A_FORM: dict[str, object] = {
     "tools": {"suggest_field": {"description": "Suggests a value.", "parameters": {"type": "object"}}},
-    "form": {"kind": "theme", "fields": {"title": ""}},
+    "form": {"kind": "theme", "suggestion": "title", "fields": {"title": ""}},
     "page": {"route": "/lore/new", "shows": [], "tools": ["suggest_field"]},
 }
 
