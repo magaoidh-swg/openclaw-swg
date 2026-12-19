@@ -4414,6 +4414,11 @@ flowchart TB
   any two players, read 1 to 4 from the cache; a turn's own calls read each other's. Another
   provider is sent one text in the same order. The time to the minute is given only to a mode with
   a tool of `CLOCK_TOOLS` (`logs`, `events`, `news`); every other turn is told the date.
+- **The Game master's turn limits** are in the service's turn-specific instructions. At claim time,
+  the role's view reads the current Rules and says whether this asker may make requests for themselves
+  and whether the turn may attach rewards to a written quest. An Official hunt uses quarry already
+  in the world and a chronicle without attached rewards. The game still pays its normal experience.
+  Every call is checked against the Rules when it runs.
 - **The notes about a player** are in the turn's own part, after the name's prompt, as data under
   their heading: they never sit among the service's rules.
 

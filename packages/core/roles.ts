@@ -607,8 +607,7 @@ async function touchRefusal(book: RoleBook, role: Role, tool: string, args: Reco
   const rule = (id: "forSelf" | "forOthers" | "forWorld") => (rules ? ruleNamed(rules, id) : "the rule that an agent asked by a player acts on that player only");
   let known: boolean | undefined;
   const onTeam = async (): Promise<boolean | undefined> => {
-    if (of.team) return true;
-    if (known === undefined) known = await Promise.resolve(ctx.team?.(asker, signal)).catch(() => undefined);
+    if (known === undefined) known = await askerOnTeam(ctx, of, signal);
     return known;
   };
   /** Why the asker may not ask for what this switch holds; undefined when they may. */
@@ -644,6 +643,24 @@ async function touchRefusal(book: RoleBook, role: Role, tool: string, args: Reco
     }
   }
   return undefined;
+}
+
+function askerOnTeam(ctx: RoleContext, of: TurnOf, signal?: AbortSignal): Promise<boolean | undefined> {
+  return of.team ? Promise.resolve(true) : Promise.resolve(ctx.team?.(of.asker, signal)).catch(() => undefined);
+}
+
+/** What the ruleset allows for the asker of a Game master turn. Other limits still apply. */
+async function turnLimitsText(role: Role, ctx: RoleContext, turn?: TurnOf): Promise<string | undefined> {
+  if (!turn || (role.name !== "gamemaster" && !role.forStaff) || !ctx.rules) return undefined;
+  if (!turn.asked) return "This turn was started by the game. It cannot do requests for the player.";
+  const rules = await ctx.rules();
+  const self = rules.switches.forSelf;
+  const mayRequest = self === "everyone" || (self === "team" && await askerOnTeam(ctx, turn) === true);
+  const request = mayRequest ? "requests for the asker are allowed" : "requests for the asker are refused (including spawn)";
+  const gift = rules.switches.askedGifts === "never"
+    ? role.forStaff ? "gifts are refused" : "gifts and rewards attached to written quests are refused"
+    : role.forStaff ? "gifts may be given within your other limits" : "written quests may include rewards within your other limits";
+  return `In this turn under ${rulesetNamed(rules)}, ${request}. Under its reward rule, ${gift}.`;
 }
 
 /**
@@ -715,11 +732,12 @@ export function roleView(book: RoleBook, base: McpOptions, role: Role, ctx: Role
       return refusal(book, role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker !== undefined ? { asker: by.asker, asked: by.asked === true, ...(by.team ? { team: true } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) } : undefined, by?.person);
     },
     // What cannot be read is not guessed: the whole list is told, and `limits` refuses every call until it can be.
-    offered: async () => {
+    offered: async (turn) => {
       const off = await offNow().catch(() => [] as readonly string[]);
-      if (!off.length) return undefined;
-      const listed = tools.filter((t) => !off.includes(t.name));
-      return { tools: listed, instructions: instructionsFor(listed) };
+      const turnLimits = await turnLimitsText(role, ctx, turn);
+      if (!off.length && !turnLimits) return undefined;
+      const listed = off.length ? tools.filter((t) => !off.includes(t.name)) : tools;
+      return { tools: listed, instructions: instructionsFor(listed), ...(turnLimits ? { turnLimits } : {}) };
     },
     instructions: instructionsFor(tools),
     prompts: [prompt],

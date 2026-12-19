@@ -76,7 +76,9 @@ Perform and retrieve relics do not work; the tool refuses them.
    with `find` in the spawn data, or send the player to a place you know), or you put it
    there: when the travel task before it completes, cast them with `scene` (`hold=false`) or
    `spawn` at the player, and set the task's `target` to that same creature name so the kills
-   count.
+   count. When spawning is refused and the quarry's exact location is unknown, a verified landmark
+   can mark the start of the search. Use a suitable Kill relic for the quarry and describe the
+   waypoint as a trailhead.
 3. **Balance to the player.** A relic's level and the creatures it names should suit the
    character's level from `situation`. For creatures you spawn, the scenes guide has the rule.
 4. **Open with a voice.** A Message task first, from someone with a reason to ask. Close with one

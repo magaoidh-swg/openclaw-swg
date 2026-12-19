@@ -4384,7 +4384,7 @@ export async function waitForStore(open: () => Promise<Store>): Promise<Store> {
       return await open();
     } catch (error) {
       const code = error instanceof Error && "code" in error ? error.code : undefined;
-      if (retry === 30 || (code !== "ECONNREFUSED" && code !== "ECONNRESET" && code !== "57P03" && code !== "EAI_AGAIN")) throw error;
+      if (retry === 30 || (code !== "ECONNREFUSED" && code !== "ECONNRESET" && code !== "57P03" && code !== "EAI_AGAIN" && code !== "ENOTFOUND")) throw error;
       await delay(1000);
     }
   }

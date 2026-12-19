@@ -408,7 +408,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       // The player's open tickets, from the store, for the mode that works them (#410): nothing when they have none.
       const tickets = deps.tickets?.(t.mode) ? openTicketsBlock(t.player, await store.tickets({ open: true, player: t.player.toLowerCase(), limit: TURN_TICKETS_MAX }).catch(() => [])) : undefined;
       // What the turn is told of its tools is what its agent is offered now: a tool switched off is in none of it (#427).
-      const view = deps.view(t.mode) ? await offeredOf(deps.view(t.mode)) : undefined;
+      const modeView = deps.view(t.mode);
+      const view = modeView && await offeredNow(modeView, { asker: t.player, asked: t.asked, team: t.asked && onList(name, t.player) });
       // The fixed part first, the same for every player of the name; this turn's own part after it (issue #286).
       const parts = turnParts({
         header:
@@ -416,6 +417,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
             ? turnHeader({ name: t.name, player: t.player, limits, ...(where === undefined ? {} : { where }), ...(aside ? { aside } : {}) })
             : eventHeader({ name: t.name, player: t.player, kind: t.kind, quiet: t.quiet, limits }),
         instructions: view?.instructions,
+        turnLimits: view?.turnLimits,
         prompt: ran.text,
         lessons: ran.general,
         ...(tickets ? { tickets } : {}),
