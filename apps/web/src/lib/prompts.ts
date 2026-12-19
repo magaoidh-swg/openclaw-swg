@@ -65,6 +65,21 @@ export function diffWords(d: readonly DiffLine[]): string {
   return [add ? `${lines(add)} added` : "", del ? `${lines(del)} taken out` : ""].filter(Boolean).join(", ");
 }
 
+/** Most versions kept for one slot, as the service holds them (`PROMPT_VERSIONS_MAX`). */
+export const PROMPT_VERSIONS_READ = 200;
+
+/** Whether a version is the live one, as a list's select reads it. */
+export const versionLiveWords = (live: boolean): string => (live ? "live" : "not live");
+
+/** Whether a version was written from the built-in text this release ships. */
+export const versionFromWords = (older: boolean): string => (older ? "an older built-in text" : "this release's built-in text");
+
+/** What a versions list's text filter looks in. */
+export const versionFindText = (v: { version: number; by: string; why?: string; text: string }): string => `${v.version} ${v.by} ${v.why ?? ""} ${v.text}`;
+
+/** What a prompt's latest-runs list looks in. */
+export const runFindText = (r: { prompt: string; at: string }): string => `${r.prompt} ${r.at}`;
+
 export interface VersionLike {
   version: number;
   text: string;

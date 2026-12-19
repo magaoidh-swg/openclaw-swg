@@ -20,6 +20,7 @@ a release gives that heading its version and starts an empty one.
   five minutes, cached and never per player; what cannot be read is not known and moves nothing. The
   arc form and a theme's time pick the region from the game's table; the Arcs page, `arc action=list`
   and the situation say who holds it now. No store migration.
+- **The Agents page's names, prompts and lessons use the shared table** (#489). Each agent's names in game, the names kept from before, a name's prompt versions, its latest runs, and its lessons are the shared list or table inside the agent's tab: just their rows while they fit on one page, and a text filter, selects, a sort and pages once they do not. The Writer's job prompts and lesson scopes are the same. Read whole: names, versions and lessons are written by people, not by the game's traffic. No store migration. Nothing in the game.
 
 - **Getting started and installing the GM bridge** (#175, #212, #278). The guide gives a
   service-only preview, a stock-server install using the published bridge, and the exact

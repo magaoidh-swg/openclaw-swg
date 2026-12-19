@@ -9,6 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Autonomy, Marks, Part, Policy } from "@/components/agent-parts";
+import { DataList, type ListSort } from "@/components/data-table";
 import { EFFORT_LABEL, ModelFields, useModelFields } from "@/components/model-picker";
 import { Empty, Expand, Loading, Page } from "@/components/rows";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -21,14 +22,15 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { agentState, connectsWith, offMeans } from "@/lib/agents";
-import { api, studio, type Agent, type AgentList, type BuiltInPrompt, type Lesson, type LessonList as Lessons, type Mode, type ModeList, type NameList, type PromptSlotView, type PromptsView, type StudioSettings } from "@/lib/api";
+import { api, studio, type Agent, type AgentList, type BuiltInPrompt, type Lesson, type LessonList as Lessons, type Mode, type ModeList, type NameList, type PromptSlotView, type PromptsView, type StudioSettings, type TellName } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { LESSON_LIMITS, isNames, nameScope, SCOPES, scopeLine, toolOf } from "@/lib/lessons";
 import { useLoad } from "@/lib/live";
 import { toolLabel } from "@/lib/modes";
 import { agentToolsLink, toolsCount } from "@/lib/agent-tools";
-import { forwardedLine, FORWARDING_UNKNOWN, waitingNamesText } from "@/lib/names";
+import { accessWords, forwardedLine, FORWARDING_UNKNOWN, nameAnswersWords, nameFindText, nameOnWords, waitingNamesText } from "@/lib/names";
 import type { RulesView } from "@/lib/rules";
+import type { TableFilter } from "@/lib/table";
 import { AGENTS_PAGE, EXTERNAL_PAGE, lastAnswered, limitMarks, modelOf, namesOf, rulesFor, runsRecommended, tabOf, teamAgents, teamTitle, type AgentGroup, type AgentModel } from "@/lib/team";
 import { useHas } from "@/lib/server";
 import { cn } from "@/lib/utils";
@@ -401,6 +403,46 @@ function Keys({ agent, mode, shared }: { agent: Agent; mode?: Mode; shared: Shar
   );
 }
 
+const NAME_FILTERS: TableFilter<TellName>[] = [
+  { id: "on", label: "Switched", value: (n) => (n.on ? "on" : "off"), word: (v) => nameOnWords(v === "on") },
+  { id: "who", label: "Who may use it", value: (n) => n.access, word: (a) => accessWords(a).label },
+  { id: "answers", label: "Answers", value: (n) => (n.answers ? "yes" : "waiting"), word: (v) => nameAnswersWords(v === "yes") },
+];
+
+const NAME_SORTS: ListSort<TellName>[] = [
+  { id: "name", label: "Name, A to Z", reverse: "Name, Z to A", value: (n) => n.name.toLowerCase() },
+  { id: "saved", label: "Saved last", reverse: "Saved first", value: (n) => n.updated, first: "desc" },
+];
+
+/** The names of one agent as the shared list inside its tab (#489): cards, a text filter, selects, a sort, pages. */
+function NameCards({ names, list, agent, answer, empty, onChanged }: { names: TellName[]; list: NameList; agent?: string; answer?: AgentModel; empty: ReactNode; onChanged: () => void }) {
+  const { hash } = useLocation();
+  const linked = /^#name-(.+)$/i.exec(hash.startsWith("#") ? hash : `#${hash}`)?.[1];
+  const show = linked ? names.find((n) => n.name.toLowerCase() === linked.toLowerCase()) : undefined;
+  return (
+    <DataList
+      inner
+      rows={names}
+      rowKey={(n) => n.name.toLowerCase()}
+      filters={NAME_FILTERS}
+      sorts={NAME_SORTS}
+      sort={{ by: "name", dir: "asc" }}
+      text={nameFindText}
+      find="A name, e.g. holocron"
+      empty={empty}
+      {...(show ? { show: show.name.toLowerCase() } : {})}
+    >
+      {(page) => (
+        <ul className="flex flex-col divide-y rounded-lg border">
+          {page.map((n) => (
+            <NameRow key={n.name} name={n} list={list} {...(agent ? { agent } : {})} {...(answer ? { answer } : {})} onChanged={onChanged} />
+          ))}
+        </ul>
+      )}
+    </DataList>
+  );
+}
+
 /** The agent's names in game, each with who may use it and its limits, and the form that adds one. */
 function Names({ role, title, mode, model, shared }: { role: string; title: string; mode?: Mode; model?: AgentModel; shared: Shared }) {
   const [adding, setAdding] = useState(false);
@@ -410,17 +452,18 @@ function Names({ role, title, mode, model, shared }: { role: string; title: stri
   const names = namesOf(list.names, role);
   return (
     <>
-      {names.length ? (
-        <ul className="flex flex-col divide-y rounded-lg border">
-          {names.map((n) => (
-            <NameRow key={n.name} name={n} list={list} agent={role} answer={model} onChanged={shared.reload} />
-          ))}
-        </ul>
-      ) : (
-        <Empty>
-          No name yet: players cannot reach {title}.{mode?.everyTool ? " An agent that holds every tool can never be given a name everyone may use." : ""}
-        </Empty>
-      )}
+      <NameCards
+        names={names}
+        list={list}
+        agent={role}
+        {...(model ? { answer: model } : {})}
+        empty={
+          <>
+            No name yet: players cannot reach {title}.{mode?.everyTool ? " An agent that holds every tool can never be given a name everyone may use." : ""}
+          </>
+        }
+        onChanged={shared.reload}
+      />
       {list.actions ? (
         adding ? (
           <div className="rounded-md border p-3">
@@ -516,11 +559,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
         </Group>
       ) : names.length && shared.names ? (
         <Group title="Names kept from before">
-          <ul className="flex flex-col divide-y rounded-lg border">
-            {names.map((n) => (
-              <NameRow key={n.name} name={n} list={shared.names as NameList} onChanged={shared.reload} />
-            ))}
-          </ul>
+          <NameCards names={names} list={shared.names as NameList} empty="No name kept from before." onChanged={shared.reload} />
         </Group>
       ) : null}
       <div className="grid items-start gap-4 @min-[49rem]/main:grid-cols-2">
@@ -635,24 +674,39 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
         ) : null}
         {written ? (
           <Group title="Prompts and lessons">
-            {answered.map((n) => {
-              const prompt = shared.prompts?.names.find((p) => p.name.toLowerCase() === n.name.toLowerCase());
-              if (!prompt && !shared.lessons) return null;
-              return (
-                <Part key={n.name} title={n.name}>
-                  {prompt ? (
-                    <Expand summary={`Prompt: ${prompt.live ? `version ${prompt.live.version}, live` : "built in"}`}>
-                      <PromptOf slot={{ ...nameSlot(prompt), id: `prompt-${n.name.toLowerCase()}`, label: `The prompt of ${n.name}` }} shared={shared} />
-                    </Expand>
-                  ) : null}
-                  {shared.lessons ? (
-                    <Expand summary={`Lessons: ${activeLessons(shared.lessons, nameScope(n.name))} active`}>
-                      <LessonsOf scope={nameScope(n.name)} label={n.name} tools={listed?.tools ?? []} shared={shared} />
-                    </Expand>
-                  ) : null}
-                </Part>
-              );
-            })}
+            {answered.length ? (
+              <DataList
+                inner
+                rows={answered}
+                rowKey={(n) => n.name.toLowerCase()}
+                sorts={NAME_SORTS}
+                sort={{ by: "name", dir: "asc" }}
+                text={nameFindText}
+                find="A name, e.g. holocron"
+                empty="No name answered here yet."
+              >
+                {(page) =>
+                  page.map((n) => {
+                    const prompt = shared.prompts?.names.find((p) => p.name.toLowerCase() === n.name.toLowerCase());
+                    if (!prompt && !shared.lessons) return null;
+                    return (
+                      <Part key={n.name} title={n.name}>
+                        {prompt ? (
+                          <Expand summary={`Prompt: ${prompt.live ? `version ${prompt.live.version}, live` : "built in"}`}>
+                            <PromptOf slot={{ ...nameSlot(prompt), id: `prompt-${n.name.toLowerCase()}`, label: `The prompt of ${n.name}` }} shared={shared} />
+                          </Expand>
+                        ) : null}
+                        {shared.lessons ? (
+                          <Expand summary={`Lessons: ${activeLessons(shared.lessons, nameScope(n.name))} active`}>
+                            <LessonsOf scope={nameScope(n.name)} label={n.name} tools={listed?.tools ?? []} shared={shared} />
+                          </Expand>
+                        ) : null}
+                      </Part>
+                    );
+                  })
+                }
+              </DataList>
+            ) : null}
             {inside && shared.lessons ? (
               <Part title={everyName}>
                 <Expand summary={`Lessons: ${activeLessons(shared.lessons, "names")} active`}>
@@ -662,20 +716,46 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
             ) : null}
             {jobs.length ? (
               <Part title="Prompts">
-                {jobs.map((b) => (
-                  <Expand key={b.slot} summary={b.label}>
-                    <PromptOf slot={jobSlot(b)} shared={shared} />
-                  </Expand>
-                ))}
+                <DataList
+                  inner
+                  rows={jobs}
+                  rowKey={(b) => b.slot}
+                  sorts={[{ id: "label", label: "Name, A to Z", reverse: "Name, Z to A", value: (b) => b.label.toLowerCase() }]}
+                  sort={{ by: "label", dir: "asc" }}
+                  text={(b) => `${b.label} ${b.job} ${b.slot}`}
+                  find="A job, e.g. story"
+                  empty="No prompt of a Studio job."
+                >
+                  {(page) =>
+                    page.map((b) => (
+                      <Expand key={b.slot} summary={b.label}>
+                        <PromptOf slot={jobSlot(b)} shared={shared} />
+                      </Expand>
+                    ))
+                  }
+                </DataList>
               </Part>
             ) : null}
             {scopes.length ? (
               <Part title="Lessons">
-                {scopes.map(([s, label]) => (
-                  <Expand key={s} summary={`${label}: ${activeLessons(shared.lessons, s)} active`}>
-                    <LessonsOf scope={s} label={label} shared={shared} />
-                  </Expand>
-                ))}
+                <DataList
+                  inner
+                  rows={scopes.map(([s, label]) => ({ s, label }))}
+                  rowKey={(x) => x.s}
+                  sorts={[{ id: "label", label: "Name, A to Z", reverse: "Name, Z to A", value: (x) => x.label.toLowerCase() }]}
+                  sort={{ by: "label", dir: "asc" }}
+                  text={(x) => `${x.label} ${x.s}`}
+                  find="A scope, e.g. story"
+                  empty="No lesson scope."
+                >
+                  {(page) =>
+                    page.map(({ s, label }) => (
+                      <Expand key={s} summary={`${label}: ${activeLessons(shared.lessons, s)} active`}>
+                        <LessonsOf scope={s} label={label} shared={shared} />
+                      </Expand>
+                    ))
+                  }
+                </DataList>
               </Part>
             ) : null}
           </Group>

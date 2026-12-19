@@ -7,17 +7,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Empty } from "@/components/rows";
+import { DataList, DataTable, type Column, type ListSort } from "@/components/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api, type BuiltInPrompt, type NamePromptView, type PromptSlotView } from "@/lib/api";
+import { api, type BuiltInPrompt, type NamePromptView, type PromptSlotView, type PromptVersion } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { diffLines, diffWords, foldDiff, promptStanding } from "@/lib/prompts";
+import { diffLines, diffWords, foldDiff, promptStanding, PROMPT_VERSIONS_READ, runFindText, versionFindText, versionFromWords, versionLiveWords } from "@/lib/prompts";
 import { roleWord } from "@/lib/team";
+import type { TableFilter } from "@/lib/table";
 import { beforeLive, estimateWords, runWords, type PromptRun } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
 import { useAgain } from "@/components/password-again";
@@ -68,6 +69,36 @@ const NAME_HEADER =
 
 export const jobSlot = (b: BuiltInPrompt): Slot => ({ slot: b.slot, id: b.job, label: b.label, text: b.text, hash: b.hash, header: JOB_HEADER, runs: b.runs });
 export const nameSlot = (n: NamePromptView): Slot => ({ slot: n.slot, id: `name-${n.name.toLowerCase()}`, label: `${n.name} (${roleWord(n.mode)})`, text: n.text, hash: n.hash, header: NAME_HEADER, runs: n.runs });
+
+type PromptRunRow = Slot["runs"][number] & { i: number };
+
+const RUN_FILTERS: TableFilter<PromptRunRow>[] = [{ id: "ok", label: "How it ended", value: (r) => (r.ok ? "ok" : "failed"), word: (v) => (v === "ok" ? "worked" : "failed") }];
+
+const RUN_COLUMNS: Column<PromptRunRow>[] = [
+  { id: "when", head: "When", sort: (r) => r.at, first: "desc", className: "text-muted-foreground whitespace-nowrap", cell: (r) => <span title={r.at}>{when(r.at)}</span> },
+  {
+    id: "turn",
+    head: "Turn",
+    sort: (r) => r.turn,
+    first: "desc",
+    cell: (r) =>
+      r.turn !== undefined ? (
+        <Link className="underline underline-offset-2" to={`/turns#turn-${r.turn}`}>
+          turn {r.turn}
+        </Link>
+      ) : (
+        <span className="text-muted-foreground">none</span>
+      ),
+  },
+  {
+    id: "prompt",
+    head: "Ran with",
+    sort: (r) => r.prompt,
+    className: "whitespace-normal",
+    cell: (r) => (r.prompt === "not recorded" ? "a prompt not recorded (before versions were kept)" : r.prompt),
+  },
+  { id: "ok", head: "How it ended", sort: (r) => (r.ok ? 1 : 0), cell: (r) => (r.ok ? "worked" : "failed") },
+];
 
 export function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: PromptSlotView; actions: boolean; onSaved: (v: PromptSlotView) => void }) {
   const standing = promptStanding(builtIn, view.versions, view.live);
@@ -160,9 +191,24 @@ export function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; v
 
         <div className="flex flex-col gap-2">
           <p className="font-medium">Versions</p>
-          {view.versions.length ? (
+          <DataList
+            inner
+            rows={view.versions}
+            rowKey={(v) => v.version}
+            filters={[
+              { id: "live", label: "Live", value: (v) => (view.live?.version === v.version ? "live" : "not"), word: (x) => versionLiveWords(x === "live") },
+              { id: "from", label: "Written from", value: (v) => (v.baseHash !== builtIn.hash ? "older" : "this"), word: (x) => versionFromWords(x === "older") },
+            ] satisfies TableFilter<PromptVersion>[]}
+            sorts={[{ id: "version", label: "Newest", reverse: "Oldest", value: (v) => v.version, first: "desc" }] satisfies ListSort<PromptVersion>[]}
+            sort={{ by: "version", dir: "desc" }}
+            text={versionFindText}
+            find="Who wrote it or why, e.g. shorter"
+            empty="No version yet: the job uses the built-in text. Edit it above and save it as a version."
+            note={view.versions.length >= PROMPT_VERSIONS_READ ? `The newest ${PROMPT_VERSIONS_READ}` : undefined}
+          >
+            {(page) => (
             <div className="flex flex-col divide-y rounded-md border">
-              {view.versions.map((v) => {
+              {page.map((v) => {
                 const isLive = view.live?.version === v.version;
                 const run = runOf(v.version);
                 // what is not known yet is said too: Make live never goes ahead past scenarios it could not read
@@ -271,9 +317,8 @@ export function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; v
                 );
               })}
             </div>
-          ) : (
-            <Empty>No version yet: the job uses the built-in text. Edit it above and save it as a version.</Empty>
-          )}
+            )}
+          </DataList>
           {shown && compare ? (
             <Diff before={compare.against === "live" ? standing.text : builtIn.text} after={shown.text} label={`Version ${shown.version} against ${compare.against === "live" ? standing.words : "the built-in one"}`} />
           ) : null}
@@ -289,29 +334,18 @@ export function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; v
 
         <div className="flex flex-col gap-1">
           <p className="font-medium">Its latest runs</p>
-          {builtIn.runs.length ? (
-            <ul className="flex flex-col gap-0.5">
-              {builtIn.runs.map((r, i) => (
-                <li key={i} className="text-muted-foreground">
-                  {when(r.at)}
-                  {r.turn !== undefined ? (
-                    <>
-                      {" "}
-                      (
-                      <Link className="underline underline-offset-2" to={`/turns#turn-${r.turn}`}>
-                        turn {r.turn}
-                      </Link>
-                      )
-                    </>
-                  ) : null}
-                  : ran with <span className="text-foreground">{r.prompt === "not recorded" ? "a prompt not recorded (before versions were kept)" : r.prompt}</span>
-                  {r.ok ? "" : ", and failed"}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted-foreground">No run yet.</p>
-          )}
+          <DataTable
+            inner
+            rows={builtIn.runs.map((r, i) => ({ ...r, i }))}
+            rowKey={(r) => r.i}
+            columns={RUN_COLUMNS}
+            filters={RUN_FILTERS}
+            sort={{ by: "when", dir: "desc" }}
+            text={runFindText}
+            find="The prompt it ran with, e.g. v2"
+            empty="No run yet."
+            note={builtIn.runs.length >= 8 ? `The newest ${builtIn.runs.length}` : undefined}
+          />
         </div>
       </CardContent>
     </Card>
