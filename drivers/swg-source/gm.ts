@@ -193,7 +193,7 @@ import type { TypeView } from "../../packages/core/resources.js";
 import { fillPattern, filledFrom, fits, patternOf, patternText, usesPlace } from "../../packages/core/pattern.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
 import { createQuestItems } from "./quest-items.js";
-import { chronicleXp, groundXp, readChronicleXpTables, UNREAD_XP_RATES, XP_RATE_BODY, xpRates, type ChronicleXpTask } from "./quest-xp.js";
+import { chronicleXp, groundXp, readChronicleXpTables, UNREAD_XP_RATES, XP_RATE_BODY, xpRates, type Relic } from "./quest-xp.js";
 import { nearbyPlayers, REHEARSAL_RANGE } from "./rehearsal.js";
 import { parseStaffFlags } from "../../packages/core/tells.js";
 import { RULESET_WORDS } from "../../packages/core/ruleset.js";
@@ -1246,7 +1246,7 @@ export function createGm(d: GmDeps) {
   }
 
   /** One chronicle of a chain, checked: its texts and tasks, what it pays, and the quest that follows it. */
-  function chronicleSpec(p: Record<string, unknown>, depth: number, capped: boolean): ChronicleSpec {
+  function chronicleSpec(p: Record<string, unknown>, depth: number, capped: boolean, relics: ReadonlyMap<string, Relic>): ChronicleSpec {
     const where = depth ? `quest ${depth + 1} of the chain: ` : "";
     const title = oneLine(p.title, `${where}title`, 60);
     const text = block(p.text, `${where}text (the quest description)`, 500);
@@ -1272,11 +1272,12 @@ export function createGm(d: GmDeps) {
         title: oneLine(t.title, `${n} title`, 60),
         text: block(t.text, `${n} text`, 300),
       };
-      if (relic === "saga_test_retrieve_item_01") {
+      const type = relics.get(relic)?.type;
+      if (type === "saga_relic_retrieve_item") {
         throw new Refusal(`${n}: the game never completes a retrieve relic. Use find=true without a relic and place the object with prop.`);
       }
-      if (relic.startsWith("relic_perform_")) {
-        out.what = wholeIn(t.what, `${n} what (performance type)`, 0, 3, 0);
+      if (type === "saga_relic_perform") {
+        out.what = wholeIn(t.what, `${n} what (0 any performance, 1 dance, 2 music, 3 juggling)`, 0, 3, 0);
         if (PERFORM_NEEDS_WAYPOINT.has(relic) && ![t.planet, t.x, t.z, t.place].every((v) => v !== undefined && v !== null)) {
           throw new Refusal(`${n}: this perform relic needs its own waypoint. Give planet, x, z and place.`);
         }
@@ -1323,7 +1324,7 @@ export function createGm(d: GmDeps) {
     if (p.then !== undefined && p.then !== null) {
       if (typeof p.then !== "object" || Array.isArray(p.then)) throw new Refusal(`${where}then: the quest that follows, with the same fields as this one`);
       if (depth + 2 > CHRONICLE_CHAIN_MAX) throw new Refusal(`a chain is at most ${CHRONICLE_CHAIN_MAX} quests`);
-      then = chronicleSpec(p.then as Record<string, unknown>, depth + 1, capped);
+      then = chronicleSpec(p.then as Record<string, unknown>, depth + 1, capped, relics);
     }
     return { title, text, by, tasks, rewards, ...(choose ? { choose } : {}), ...(then ? { then } : {}) };
   }
@@ -1530,18 +1531,16 @@ export function createGm(d: GmDeps) {
     return { items, unknown: read.unknown };
   }
 
-  /** Use the same rates and tables for the whole admission and its promised payouts. */
-  async function chronicleBounds(player: string, tasks: readonly (readonly ChronicleXpTask[])[], signal?: AbortSignal) {
-    const [tables, rates] = await Promise.all([readChronicleXpTables(d, signal), nativeXpRates(player, signal)]);
-    return tasks.map((q) => chronicleXp(q, tables.relics, tables.tierOne, rates));
-  }
   const xpItems = (xp: { amount: number }): GiftItem[] => xp.amount > 0 ? [{ kind: "xp", name: GAME_QUEST_XP, amount: xp.amount }] : [];
   const nativeQuestXp = (title: string, xp: { amount: number }) => ({ what: `the game's own experience for completing "${title}"`, gifts: xpItems(xp), budgetOnly: true });
 
   async function storyQuestPayouts(player: string, plan: Plan, title: string, signal?: AbortSignal) {
     const quests = everyQuest(plan);
-    const tasks = quests.map((q) => chronicleSpec({ ...q, tasks: questTasks(q), by: plan.by }, 0, false).tasks);
-    const bounds = await chronicleBounds(player, tasks, signal);
+    const [tables, rates] = await Promise.all([readChronicleXpTables(d, signal), nativeXpRates(player, signal)]);
+    const bounds = quests.map((q) => {
+      const { tasks } = chronicleSpec({ ...q, tasks: questTasks(q), by: plan.by }, 0, false, tables.relics);
+      return chronicleXp(tasks, tables.relics, tables.tierOne, rates);
+    });
     const payouts = quests.flatMap((q, i) => [{ what: `the quest "${q.title}" of the story "${title}"`, gifts: rewardGifts(q.rewards), options: pickOptions(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]);
     return { quests, payouts, bounds };
   }
@@ -4477,7 +4476,8 @@ export function createGm(d: GmDeps) {
         if (action === "abandon" && sent.ok === true) await (await stories()).dropPromises(`chronicle:${oid}`, d.iso());
         return into(out, sent);
       }
-      const spec = chronicleSpec(p, 0, await capsNow());
+      const tables = await readChronicleXpTables(d, signal);
+      const spec = chronicleSpec(p, 0, await capsNow(), tables.relics);
       const { title, text, by, tasks } = spec;
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       let forArc: string | undefined;
@@ -4503,7 +4503,8 @@ export function createGm(d: GmDeps) {
       }
       // `charged`: the arc a story the runner started for an arc's offer counts against (#500), never a call's argument
       const budgetArc = forArc ?? charged;
-      const bounds = await chronicleBounds(player, chain.map((q) => q.tasks), signal);
+      const rates = await nativeXpRates(player, signal);
+      const bounds = chain.map((q) => chronicleXp(q.tasks, tables.relics, tables.tierOne, rates));
       const [firstXp, ...laterXp] = bounds;
       const ownXp = xpItems(firstXp!);
       await holdToBudget(player, chain.flatMap((q, i) => [{ what: `the quest "${q.title}"`, gifts: rewardGifts(q.rewards), options: chooseGifts(q.choose) }, nativeQuestXp(q.title, bounds[i]!)]), budgetArc, signal, undefined, true);

@@ -1764,7 +1764,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- Kill: defeat count of the relic's creature, or of target if you name one. With message and drop, each kill has that percent chance to count.",
           `- Location: travel to the relic's place; ${RELIC_GOTO_ANYWHERE} goes to the planet, x, z, place you give.`,
           "- Message: a comm call from the relic's speaker saying message; completes by itself. Craft: craft count of the relic's item. PvP: count kills.",
-          "- Perform: dance, play music or juggle in the relic's cell for its duration. Requires a bridge that reports chroniclePerform=1.",
+          "- Perform: start dancing, playing music or juggling after the task opens, and keep performing in a room with the relic's cell name for its duration. The game matches the cell name alone, so any cantina's main room works for a cantina perform task. Requires a bridge that reports chroniclePerform=1.",
           "The game cannot complete a retrieve relic. Use find=true for an object the player can use.",
           "- Find: a task with find=true and no relic, for something to find at its waypoint. The game cannot complete it: place the thing with prop (chronicle=<this quest's id>, task=<the task's number>) and it completes when the player opens or uses it.",
           "Give planet, x, z and place on every hunt and craft task: without them the player gets no waypoint.",

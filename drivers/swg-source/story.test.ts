@@ -46,7 +46,8 @@ import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES, WORDS_ROLES } from "./roles.ts";
 import { bars as roadmapBars } from "../../packages/core/roadmap.ts";
 import { roadmapArcs } from "../../packages/core/roadmap-read.ts";
-import { answerQuestRead, fakeQuestFiles } from "./quest-items.fixture.js";
+import { answerQuestRead, fakeQuestFiles, QUEST_XP } from "./quest-items.fixture.js";
+import { chronicleRelics, chronicleXp, RELIC_TABLE } from "./quest-xp.js";
 import { QUEST_LIST_DIR, QUEST_TASK_DIR, QUEST_XP_TABLE } from "./quest-items.js";
 
 // The made-up game's tier-1 rows for the comm, go and hunt relics, with its 1x rate.
@@ -545,7 +546,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const asked = Number(params.count ?? 1);
         const madeIds = grantsObjects ? Array.from({ length: Math.min(asked, world.grantMakes ?? 0) }, () => String(++world.next)) : undefined;
         if (madeIds) world.given.set(params.player ?? "", [...(world.given.get(params.player ?? "") ?? []), ...madeIds.map((id): [string, string] => [id, params.name ?? ""])]);
-        const performTask = m[1] === "chronicle" && params.action === "task" && params.relic?.startsWith("relic_perform_");
+        const performTask = m[1] === "chronicle" && params.action === "task" && params.what !== undefined;
         const said = performTask ? `task 1 added: perform ${params.relic}` : madeIds ? `granted ${params.kind} ${params.name} x${madeIds.length}${madeIds.length < asked ? ` of ${asked} (inventory full or create failed)` : ""}` : detail;
         const resultLine = `${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown && (madeIds ? madeIds.length > 0 : true), detail: shown ? said : m[1] === "grant" ? "the inventory is full" : "the player is not in the world", objects: madeIds ?? objects })}\n`;
         // world.grantLost: the game did the grant, and its result is not in the events file until the test puts it there
@@ -2976,16 +2977,16 @@ describe("names checked against the game", () => {
   });
 
   it("sends the numeric perform type through chronicle task on a bridge that advertises support", async () => {
-    const { server, calls } = await boot(undefined, ["kira"], true, { helloBridge: 11, chroniclePerform: true });
+    const { server, calls } = await boot(undefined, ["kira"], true, { helloBridge: 10, chroniclePerform: true });
     const task = { relic: "relic_perform_eisley_cantina", title: "Cantina set", text: "Perform in the cantina." };
     const quest = { player: "kira", action: "create", title: "An evening set", text: "Play a set." };
-    for (const what of [undefined, 2]) {
+    for (const [relic, what] of [[task.relic, undefined], ["custom_cantina_set", 2]] as const) {
       const start = calls.length;
-      await server.gm.chronicle({ ...quest, tasks: [{ ...task, what }] });
+      await server.gm.chronicle({ ...quest, tasks: [{ ...task, relic, what }] });
       const sent = calls.slice(start).filter((c) => c.method === "chronicle");
       expect(sent.map((c) => c.params.action)).toEqual(["draft", "task", "start"]);
       const { id: _id, ...wire } = sent[1]!.params;
-      expect(wire).toEqual({ player: "kira", action: "task", ...task, what: String(what ?? 0) });
+      expect(wire).toEqual({ player: "kira", action: "task", ...task, relic, what: String(what ?? 0) });
     }
   });
 
@@ -2995,11 +2996,13 @@ describe("names checked against the game", () => {
     const quest = { player: "kira", action: "create", title: "An evening set", text: "Play a set.", tasks: [task] };
     await expect(server.gm.chronicle(quest)).rejects.toThrow(/chroniclePerform=1.*the game runs bridge 10/);
     await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, what: 4 }] })).rejects.toThrow(/whole number from 0 to 3/);
-    await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic: "relic_comm_message_box", what: 2 }] })).rejects.toThrow(/only a perform relic/);
+    await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic: "relic_perform_named_message", what: 2 }] })).rejects.toThrow(/only a perform relic/);
     for (const relic of ["relic_perform_darklighter_estate", "relic_perform_kaadara_cantina"]) {
       await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic }] })).rejects.toThrow(/needs its own waypoint/);
     }
-    await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic: "saga_test_retrieve_item_01" }] })).rejects.toThrow(/never completes a retrieve relic.*find=true/);
+    for (const relic of ["saga_test_retrieve_item_01", "custom_recovery"]) {
+      await expect(server.gm.chronicle({ ...quest, tasks: [{ ...task, relic }] })).rejects.toThrow(/never completes a retrieve relic.*find=true/);
+    }
     await expect(server.gm.chronicle({
       ...quest, tasks: [{ ...task, relic: "relic_comm_message_box", message: "Welcome." }], then: quest,
     })).rejects.toThrow(/chroniclePerform=1/);
@@ -3887,7 +3890,7 @@ describe("approvals: a risky action waits for a person", () => {
       runTool(roleOptions(s.options, roleNamed(role)!, s.context), name, args, { id: "t1", client: "runner", asker, asked: true });
 
     it.each(["official", "personal", "testing", "custom"])("writes a perform Chronicle as earned story work under %s", async (ruleset) => {
-      const s = await service(undefined, { ruleset, helloBridge: 11, chroniclePerform: true });
+      const s = await service(undefined, { ruleset, helloBridge: 10, chroniclePerform: true });
       const quest = {
         player: "kira", action: "create", title: "Cantina set", text: "Perform in the cantina.",
         tasks: [{ relic: "relic_perform_eisley_cantina", title: "Play a set", text: "Play inside.", what: 2 }],
@@ -3895,7 +3898,16 @@ describe("approvals: a risky action waits for a person", () => {
       const answer = await asTurn(s, "gamemaster", "kira", "chronicle", quest);
       expect(answer.isError, answer.text).toBe(false);
       expect(s.sent("chronicle").map((c) => c.params.action)).toEqual(["draft", "task", "start"]);
-      expect((await s.store.gifts({ player: "kira", limit: 10 })).some((gift) => gift.kind === "xp" && gift.value > 0)).toBe(true);
+      const relics = chronicleRelics(String(fakeQuestFiles().get(RELIC_TABLE)));
+      const bound = chronicleXp(quest.tasks, relics, (level) => {
+        const row = QUEST_XP.find((q) => Number(q.LEVEL) === level);
+        return row && Number(row.TIER_1_EXPERIENCE);
+      }, { multiplier: 1, gcwPercent: 15 });
+      expect(bound).toEqual({ amount: 1664, unknown: [] });
+      const gifts = await s.store.gifts({ player: "kira", limit: 10 });
+      expect(gifts.filter((gift) => gift.kind === "xp")).toEqual([
+        expect.objectContaining({ state: "promised", amount: bound.amount, value: 167 }),
+      ]);
     });
 
     it("a person's grant: held like an agent's under Official, held to the table when approved, free for a test character and under Testing", async () => {

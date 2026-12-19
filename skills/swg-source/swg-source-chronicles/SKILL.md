@@ -61,23 +61,15 @@ it is not the story.
 | `Location` | Travel to a place | `waypoint:planet,x,y,z,…,Name`. `relic_goto_global_generic` goes anywhere you say |
 | `Message` | A comm call that completes by itself | `appearance:` the speaker's portrait, `display:` their name. `relic_comm_message_box` is a plain window |
 | `Craft` | Craft `count` of an item | `template:` the item |
-| `Perform` | Perform in the relic's cell for its duration | `cell_name`, `duration`, and usually a `waypoint` |
 
 The first number of `relic_data` is the relic's level. Search by what you need: `relic_comm` for
 speakers, `relic_goto_tato` for places on Tatooine, `relic_destroy_tusken` for a creature.
 
-A perform relic needs a game bridge that reports `chroniclePerform=1`. The task's `what` selects
-any performance (0, the default), dance (1), music (2), or juggling (3). The waypoint guides the
-player to the venue. The game's location check uses the cell name. Give a verified waypoint
-(`planet`, `x`, `z` and `place`) for Darklighter Estate and for the cantinas of Kaadara, Keren,
-Moenia, Theed and Wayfar. Their relic rows have a missing waypoint or suspect building ID.
-
-The game has no handler that completes a retrieve relic. Use `find: true` and place an object
-with `prop` when the objective is to recover something.
+Perform and retrieve relics do not work; the tool refuses them.
 
 ## Rules that make a chronicle playable
 
-1. **Every step says where.** Travel and most perform relics carry a waypoint. On every hunt and
+1. **Every step says where.** The game shows a waypoint only for travel relics. On every hunt and
    craft task give `planet`, `x`, `z` and `place`, and say in the task text what is there. A
    player who does not know where to go has been given a chore, not a quest.
 2. **A hunt needs something to hunt.** Either the creature lives at the waypoint already (check

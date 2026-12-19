@@ -271,19 +271,6 @@ A quest is too long for one console line, so it is built in steps kept on the pl
 | `advance` | `oid` | Completes the current task of that chronicle |
 | `abandon` | `oid` | Abandons it and destroys the holocron |
 
-**Perform extension required by #393.** Bridge 10 still refuses both Perform and Retrieve.
-A bridge implementing Perform advertises `chroniclePerform=1` in its `hello` reply. It accepts
-`chronicle` with `id=<id>&player=<character>&action=task&relic=relic_perform_eisley_cantina&title=The%20set&text=Perform%20inside&what=2`
-after a normal `draft`. The console acceptance and result event keep the existing form
-(`OK <id> accepted` then `detail="task 1 added: perform relic_perform_eisley_cantina"`).
-The task's optional integer `what` is 0–3, default 0 (any, dance, music, juggling). Validate it
-in the game and build `n~relic~title~text~0` so the stock builder applies Perform weight and the
-entertaining flag. Write the numeric `what` onto that task before activation. The game must safely
-ignore starts outside the required cell and complete only an open task whose player is still
-performing and whose current `performEndTime` is due by that player's played time. A stale timer
-must leave a restarted performance open. The existing `chronicle` task and completion events
-report progress. Retrieve has no game completion handler. Use a find task with a prop instead.
-
 **Tasks open together.** A `task` with `with=1` is open at the same time as the task before
 it. At `start`, before activation, it is moved into that task's phase (the game allows four to a
 phase) and the phases left empty are removed. The watcher marks every task of the first phase
