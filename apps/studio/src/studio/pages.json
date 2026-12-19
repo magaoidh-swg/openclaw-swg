@@ -253,7 +253,8 @@
         "set_filter"
       ],
       "forms": {
-        "name": "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save"
+        "name": "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save",
+        "agents": "The Agents page's form of each in-game agent's own model (<role>_provider, <role>_model, <role>_effort). A model or an effort changes what the server pays, so what you give for one agent is ONE proposal shown to the person beside the saved values, used whole or not at all, and checked again when they use it. The agent's provider, proposed or the one it has, must be a hosted provider whose key is set and that is reached at its standard endpoint, never a model on the person's own machine; a new provider comes with its model. Nothing is saved by you: the person presses Use, then the agent's Save. While a name's form is open this form is not lent: fill the name instead"
       }
     },
     "/agents/external": {
@@ -3538,6 +3539,95 @@
                 "max"
               ],
               "description": "Reviewing feedback: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "agents": {
+      "fill_form": {
+        "description": "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "support_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Support: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "support_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Support: model (proposed to the person, not set)"
+            },
+            "support_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Support: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "gamemaster_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Game Master: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "gamemaster_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Game Master: model (proposed to the person, not set)"
+            },
+            "gamemaster_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Game Master: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
+            },
+            "staff_provider": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai",
+                "xai"
+              ],
+              "description": "Game Master: provider (proposed to the person, not set): anthropic (Anthropic (Claude)), openai (OpenAI), xai (xAI (Grok))"
+            },
+            "staff_model": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Game Master: model (proposed to the person, not set)"
+            },
+            "staff_effort": {
+              "type": "string",
+              "enum": [
+                "default",
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ],
+              "description": "Game Master: effort (proposed to the person, not set): default (default), low (low), medium (medium), high (high), xhigh (xhigh), max (max)"
             }
           },
           "additionalProperties": false

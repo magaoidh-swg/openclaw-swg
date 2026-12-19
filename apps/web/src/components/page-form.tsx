@@ -1,5 +1,5 @@
 // A plain form lends the Writer its tool while it is open (#481, step 5): a ticket's answer, a name's form, an arc's
-// dates, the Settings page's (the arc schedule and each job's model), the Rules. The rules of the tool are lib/page-form.ts; this is where the form's values
+// dates, the Settings page's (the arc schedule and each job's model), an agent's own model on the Agents page, the Rules. The rules of the tool are lib/page-form.ts; this is where the form's values
 // meet the Writer's one conversation (components/writer-provider.tsx), and where a person sees what it set (a line
 // with Undo for each field of free text) and what it proposed (beside the saved value, with Use and Dismiss). Nothing
 // here saves: the page's own button does. A form is one entry's: its marks and proposals go with that entry, and a
@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FILL } from "@/lib/page-context";
-import { dismissProposal, fill, fillAnswer, fillTool, freshMarks, groupOf, marked, NO_MARKS, refusal, shownFields, undoSet, takeProposal, type FormMarks, type PlainForm, type Proposal } from "@/lib/page-form";
+import { dismissProposal, fieldWords, fill, fillAnswer, fillTool, freshMarks, groupOf, marked, NO_MARKS, refusal, shownFields, undoSet, takeProposal, type FormMarks, type PlainForm, type Proposal } from "@/lib/page-form";
 import { useWriter } from "@/lib/writer";
 
 export interface PageFormWriter {
@@ -147,7 +147,7 @@ export function usePageForm(form: PlainForm, values: Readonly<Record<string, str
  */
 export function PageFormLines({ form, writer, only }: { form: PlainForm; writer: PageFormWriter; only?: readonly string[] }) {
   const field = (name: string) => form.fields.find((f) => f.name === name);
-  const words = (name: string, value: string) => field(name)?.choices?.find((c) => c.value === value)?.label ?? (value || "(empty)");
+  const words = (name: string, value: string) => fieldWords(field(name), value);
   const mine = (group: string) => !only || only.includes(group);
   const set = Object.entries(writer.set).filter(([name]) => mine(groupOf(form, name).name));
   const proposed = Object.entries(writer.proposals).filter(([group]) => mine(group));

@@ -27,6 +27,17 @@ a release gives that heading its version and starts an empty one.
     web application's actions on (`POST /api/handback`); a clean's single result is waited for and
     never resent by time. The `handback` events of mode jobs are read and kept; the overview shows
     the mode and the payout.
+- **Settings and Agents: model fields follow the page area, and the Writer proposes an agent's own model** (#586).
+  With the Writer's panel open, a job card's provider, model and effort follow the width of the page area (a
+  container query), not the window, so the provider select no longer runs into the model field. The same row on
+  the Agents page, and an arc's three dates on Server lore, follow it too. A proposal line names a saved provider
+  that is not hosted as the select does ("Ollama (a model on your own machine)"), not by its raw id.
+  - The Writer can propose an agent's own model on the Agents page, the same way as a job on Settings: provider,
+    model and effort are ONE proposal with one **Use** and one **Dismiss**, checked again at Use, only a hosted
+    provider at its standard endpoint with its key set, never a local model or a custom endpoint. An edit or a
+    save drops a waiting proposal with a line. The form kind `agents` is bound to `/agents`. The Writer saves
+    nothing: the person presses Use, then the agent's Save. While a name's form is open the page lends that
+    instead.
 - **The Writer proposes a job's model on Settings** (#481, step 5). The panel can now act on the Settings
   page's model for each job: `fill_form` proposes a job's provider, model and effort beside the saved ones, the
   person takes each with **Use** and saves the job with its own **Save**. A model or an effort changes what the

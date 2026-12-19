@@ -3,7 +3,7 @@
 // The service reads the game's tells itself and records, for each, the name it went to or why it was
 // refused, and this application's own agent answers it (the Turns page). A name kept from before
 // every name was answered here (issue #229) waits for a person to save it.
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { DataTable, type Column } from "@/components/data-table";
@@ -52,7 +52,13 @@ const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(
  * whose tab it is in (#328): the name is that agent's, and no other is offered. `answer`: the model the agent's turns
  * run on, for the price check of a cents limit (#288).
  */
-export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel }: { list: NameList; old?: TellName; agent?: string; suggest?: string; answer?: { provider: string; model: string; priced?: boolean }; onSaved: () => void; onCancel?: () => void }) {
+export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel, onOpenChange }: { list: NameList; old?: TellName; agent?: string; suggest?: string; answer?: { provider: string; model: string; priced?: boolean }; onSaved: () => void; onCancel?: () => void; /** The Agents page lends this form while it is open, and the agents' models otherwise (#586). */ onOpenChange?: (open: boolean) => void }) {
+  useEffect(() => {
+    onOpenChange?.(true);
+    return () => onOpenChange?.(false);
+    // the page is told once, while this form is drawn
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [form, setForm] = useState<Form>(old ? { ...formOf(old, list.modes), ...(agent ? { mode: agent } : {}) } : { ...EMPTY, mode: agent ?? "", name: suggest ?? (list.names.length ? "" : list.chatName) });
   // what the service holds: the name as saved, or nothing yet for a new one (what the form starts from)
   const [saved] = useState<Form>(form);
@@ -229,7 +235,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel 
  * One name of an agent, on its tab of the Agents page (#328): who may use it, its limits, and what a person can do with it.
  * `agent`: the agent it is changed as, when the name is answered here; `children`: the name's prompt and lessons.
  */
-export function NameRow({ name, list, agent, answer, onChanged, children }: { name: TellName; list: NameList; agent?: string; answer?: { provider: string; model: string; priced?: boolean }; onChanged: () => void; children?: ReactNode }) {
+export function NameRow({ name, list, agent, answer, onChanged, onOpenChange, children }: { name: TellName; list: NameList; agent?: string; answer?: { provider: string; model: string; priced?: boolean }; onChanged: () => void; onOpenChange?: (open: boolean) => void; children?: ReactNode }) {
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -330,6 +336,7 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
           old={name}
           {...(agent ? { agent } : {})}
           answer={answer}
+          {...(onOpenChange ? { onOpenChange } : {})}
           onSaved={() => {
             setEditing(false);
             onChanged();

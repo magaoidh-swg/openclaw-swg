@@ -1,5 +1,5 @@
 // A plain form the Writer can fill (#481, step 5): a ticket's answer, a name's form, an arc's dates on the roadmap,
-// the arc schedule on Settings, the Rules. The page says what its fields are; the one tool `fill_form` fills them in
+// the Settings page (the arc schedule and each job's model), an agent's own model on the Agents page, the Rules. The page says what its fields are; the one tool `fill_form` fills them in
 // the page, with the checks a typed value goes through, and saves nothing: the person presses the page's own button,
 // which goes to the service with their session and its checks, and asks for the password where the page asks today.
 //
@@ -21,8 +21,13 @@ export interface PlainField {
   name: string;
   label: string;
   type: "text" | "number" | "choice" | "switch" | "date";
-  /** A choice's values, and what each is called. */
+  /** A choice's values, and what each is called. The Writer may propose only these. */
   choices?: readonly { value: string; label: string }[];
+  /**
+   * What a saved value is called when it is not one of those choices: a job or an agent saved on a
+   * provider the Writer never proposes (Ollama). The proposal line and the form read back use it.
+   */
+  shown?: Readonly<Record<string, string>>;
   /** A text's most characters; a number's highest value. */
   max?: number;
   /** A number's lowest value. */
@@ -190,11 +195,17 @@ export function fill(form: PlainForm, now: Readonly<Record<string, string>>, sav
   return problems.length ? { ok: false, problems: [...new Set(problems)] } : { ok: true, values: next, set, proposed };
 }
 
+/** What a field's value is called: a choice's label, or a saved value the Writer never proposes. */
+export function fieldWords(field: PlainField | undefined, value: string): string {
+  if (!value) return "(empty)";
+  return field?.choices?.find((c) => c.value === value)?.label ?? field?.shown?.[value] ?? value;
+}
+
 /** A field's value as the Writer reads it. */
 function valueWords(field: PlainField, value: string): string {
   if (!value) return "(empty)";
-  const choice = field.choices?.find((c) => c.value === value);
-  return choice ? `${value} (${choice.label})` : value;
+  const words = fieldWords(field, value);
+  return words === value ? value : `${value} (${words})`;
 }
 
 /** The form read back: a line for each field. */
