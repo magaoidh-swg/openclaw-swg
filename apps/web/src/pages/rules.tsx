@@ -23,7 +23,7 @@ import { choiceButton, grouped, looserLine, loosens, profileLines, rulesSource, 
 import { ActionsOff } from "@/pages/operate";
 import { AgentToolsSection } from "@/pages/rules-tools";
 import { PageFormLines, usePageForm } from "@/components/page-form";
-import type { PlainForm } from "@/lib/page-form";
+import { rulesForm } from "@/lib/plain-forms";
 
 type Change = { ruleset?: string | null; switches?: Record<string, string> };
 
@@ -241,23 +241,14 @@ export function RulesPage() {
  * loosens the server asks for the password again.
  */
 function RulesWriter({ v, save }: { v: RulesView; save: (change: Change) => Promise<void> }) {
-  const custom = v.ruleset === "custom";
-  const form: PlainForm = {
-    kind: "rules",
-    proposeOnly: true,
-    fields: [
-      { name: "profile", label: "Profile", type: "choice", choices: v.rulesets.map((r) => ({ value: r.id, label: r.label })) },
-      ...(custom ? v.switches.map((s) => ({ name: s.id, label: s.title, type: "choice" as const, choices: s.values.map((x) => ({ value: x.value, label: `${x.label}${loosens(s, x.value) ? " (looser)" : ""}` })) })) : []),
-    ],
-  };
+  const form = rulesForm(v);
+  // what the page shows is what is saved: every change here is saved as it is made
   const values = { profile: v.ruleset, ...Object.fromEntries(v.switches.map((s) => [s.id, s.value])) };
-  const writer = usePageForm(
-    form,
-    values,
-    () => undefined,
-    (field, value) => void save(field === "profile" ? { ruleset: value } : { switches: { [field]: value } }),
-    v.actions,
-  );
+  const writer = usePageForm(form, values, () => undefined, {
+    saved: values,
+    use: (field, value) => void save(field === "profile" ? { ruleset: value } : { switches: { [field]: value } }),
+    on: v.actions,
+  });
   return <PageFormLines form={form} writer={writer} />;
 }
 

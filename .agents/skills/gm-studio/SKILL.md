@@ -34,7 +34,7 @@ source for how Strands is used, and this skill does not repeat it.
 - **Only the Studio page's turn saves** (#481). `tools_for(..., saves=...)` in `forms.py` gives the role's tools as
   they are only to a turn whose request names a route of `DRAFTS_ON` in `page.py` (`/author`,
   `/author/:conversation`). Every other turn (the panel on any page, a form's turn, a request with no page) holds
-  only `LOOKING`: tools that only read, and of `story`, `news` and `arc` only their reading actions (`Looking`
+  only `LOOKING`: tools whose handler is a pure read, and of `story`, `news`, `arc` and `resources` only the actions that are (each handler read: `story brief`, `approval`, `arc list`/`read` and `resources refresh`/`richest` write, so they are not there) (`Looking`
   refuses another action before it reaches the service). A tool the role gains is withheld from those turns until it
   is listed there as one that looks; a tool that writes is never listed.
 - **A plain Strands `Agent`, built for each turn**, no pre-assembled harness (it would bring a shell

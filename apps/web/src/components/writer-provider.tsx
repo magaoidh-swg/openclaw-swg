@@ -12,8 +12,8 @@ import { starting, switchJob, type ChatChoice } from "@/lib/chat-choice";
 import { NOTHING_CHOSEN } from "@/lib/composer-choice";
 import { FORM_STEPS, problemWords } from "@/lib/form-tools";
 import { inOrder } from "@/lib/in-order";
-import { PAGES, formWords, pageOf, routeAt, toolsOf, told, type ListReport } from "@/lib/page-context";
-import { PAGE_TOOLS, entryAddress, filterAnswer, filterList, filtered, pageAddress } from "@/lib/page-tools";
+import { PAGES, pageOf, routeAt, toolsOf, type ListReport } from "@/lib/page-context";
+import { PAGE_TOOLS, entryAddress, filterAnswer, filterList, filtered, formOfAddress, pageAddress, staleCall, type Offer } from "@/lib/page-tools";
 import type { FormTool } from "@/lib/form-tools";
 import { PageToldContext, type Telling } from "@/lib/page-told";
 import { useHas } from "@/lib/server";
@@ -108,32 +108,29 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     keep({ open: opened.current, ...(id ? { conversation: id } : {}) });
   }, []);
 
-  /** Whether the page that is open takes a form's tools: a form is told and lent only where its page declares them. */
-  const heldHere = (tools: readonly FormTool[]): boolean => {
+  /**
+   * Whether the page that is open takes a form: a form is told and lent only where its page declares its tools, and,
+   * on an entry's page, only when it is that entry's form (a ticket's page still drawing the ticket before it lends
+   * nothing: #481 review).
+   */
+  const heldHere = (held: WriterForm): boolean => {
     const may = toolsOf(routeAt(where.current)?.route ?? "");
-    return tools.every((tool) => may.includes(tool.name));
+    return held.tools.every((tool) => may.includes(tool.name)) && formOfAddress(where.current, held.form().entry);
   };
   /** The tools a request offers: a suggestion's own; else the open form's and the page's own moves, as the page allows them. */
   const offeredNow = (own: OwnTurn | undefined, held: WriterForm | undefined): readonly FormTool[] => {
     if (own) return own.tools;
     const may = toolsOf(routeAt(where.current)?.route ?? "");
-    const form = held && heldHere(held.tools) ? held.tools : [];
+    const form = held && heldHere(held) ? held.tools : [];
     return [...form, ...Object.values(PAGE_TOOLS).filter((tool) => may.includes(tool.name) && !form.some((f) => f.name === tool.name))];
   };
 
-  /** The page as the Writer reads it after a move: what it shows now, and the open form read back. */
-  const pageNow = (): string => {
-    const at = routeAt(where.current);
-    const declared = at ? PAGES[at.route] : undefined;
-    const held = attached.current?.();
-    const form = held && heldHere(held.tools) ? held.form() : undefined;
-    const shows = declared ? told([...facts.current.values()], declared, form) : [];
-    const lines = [
-      ...(shows.length ? ["What it shows now:", ...shows.map((s) => `- ${s.name}: ${s.value}`)] : ["It shows nothing to tell yet."]),
-      ...(form ? [`The form's fields now (${formWords(form, declared?.forms?.[form.kind])}):`, ...Object.entries(form.fields).map(([name, value]) => `- ${name}: ${value.trim() ? value.slice(0, 2000) : "(empty)"}`)] : []),
-    ];
-    return lines.join("\n");
-  };
+  // The page and the form each page tool call was offered on (#481 review): the route, the address, and the form's kind
+  // and entry, as the request that offered it was sent. A call is run only where it was offered; one that finds the
+  // person on another page, or the form on another entry, is refused in a sentence and does nothing.
+  const offer = useRef<Offer | undefined>(undefined);
+  /** Why a call offered on `offer` cannot run here and now, in one sentence; undefined when it can. */
+  const stale = (formTool: boolean): string | undefined => staleCall(offer.current, where.current, attached.current?.().form(), formTool);
 
   /** Waits until the page at `path` has drawn what it shows: its form lent where it has one, its lists answered. */
   const settle = useCallback(async (path: string) => {
@@ -183,7 +180,8 @@ export function WriterProvider({ children }: { children: ReactNode }) {
       } finally {
         moving.current = false;
       }
-      return `Opened ${move.to}.\n${pageNow()}`;
+      // what the page shows now, and its form, go with the next request: the Studio tells them, as untrusted data
+      return `Opened ${move.to}.`;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [navigate, settle],
@@ -200,8 +198,9 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     }
     onForm.current = Boolean(held);
     if (!talking.current) talk((await studio.create("New conversation")).id);
-    const lent = own ? undefined : held && heldHere(held.tools) ? held : undefined;
+    const lent = own ? undefined : held && heldHere(held) ? held : undefined;
     const shown = lent?.form();
+    offer.current = { path: where.current, ...(lent && shown ? { form: { kind: shown.kind, ...(shown.entry !== undefined ? { entry: shown.entry } : {}) } } : {}) };
     const page = pageOf(where.current, [...facts.current.values()], shown, offeredNow(own, held).map((tool) => tool.name));
     return turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: lent && shown ? { job: lent.job, shown } : undefined, own, ...(page ? { page } : {}) });
   }, [talk]);
@@ -243,9 +242,13 @@ export function WriterProvider({ children }: { children: ReactNode }) {
                   // one after another, so that each answer reads the form back with what the calls before it set (#501)
                   execute: (args: unknown) =>
                     line.current(() => {
-                      if (!own && tool.name in PAGE_TOOLS && !attached.current?.().tools.some((t) => t.name === tool.name)) return runPageTool(tool.name, args);
+                      const page = !own && tool.name in PAGE_TOOLS && !attached.current?.().tools.some((t) => t.name === tool.name);
+                      // bound to the page and the entry that offered it: a stale call does nothing
+                      const why = own ? undefined : stale(!page);
+                      if (why) throw new Error(why);
+                      if (page) return runPageTool(tool.name, args);
                       const now = attached.current?.();
-                      if (!now || !heldHere(now.tools)) throw new Error("The form is no longer open: nothing was set.");
+                      if (!now || !heldHere(now)) throw new Error("The form is no longer open: nothing was set.");
                       if (!now.tools.some((t) => t.name === tool.name)) throw new Error(`${tool.name} is not a tool of the form open now: nothing was set.`);
                       return now.run(tool.name, args);
                     }),

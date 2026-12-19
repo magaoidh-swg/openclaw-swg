@@ -1,11 +1,15 @@
 // A plain form the Writer can fill (#481, step 5): a ticket's answer, a name's form, an arc's dates on the roadmap,
-// the arc schedule on Settings, the Rules. The page says what its fields are; the one tool `fill_form` sets them in
+// the arc schedule on Settings, the Rules. The page says what its fields are; the one tool `fill_form` fills them in
 // the page, with the checks a typed value goes through, and saves nothing: the person presses the page's own button,
 // which goes to the service with their session and its checks, and asks for the password where the page asks today.
 //
-// A value that loosens the server (a Rules switch, a tool switched back on), and every value of a form whose every
-// change is saved at once (`proposeOnly`, the Rules page), is not set: it is shown beside the field as a proposal,
-// and nothing happens until the person presses Use, which is the page's own change as if they had chosen it.
+// What the Writer may put straight into a form is opt-in, per field (#481 review): free text a person reads before
+// saving (a title, a description, a note, a greeting) is `direct`, set and marked with Undo. Every other field (a
+// number, a date, a list, a switch, a choice, an identifier), and every field a form does not declare `direct`, is a
+// proposal: shown beside the field with the SAVED value, with Use and Dismiss, and the form keeps its value until the
+// person presses Use. A form may declare one `safe` direction for a field, judged from the saved value (a narrower
+// "who may use it", a name switched off): a value that goes that way is set, any other is proposed. A form whose every
+// change is saved at once (`proposeOnly`, the Rules page) sets nothing.
 //
 // No React: components/page-form.tsx holds the state and attaches the form to the Writer. Tested in
 // packages/web/page-form.test.ts.
@@ -23,8 +27,13 @@ export interface PlainField {
   max?: number;
   /** A number's lowest value. */
   min?: number;
-  /** The value loosens the server: it is never set, it is proposed. */
-  loosens?: (value: string) => boolean;
+  /**
+   * Free text a person reads before saving (a title, a description, a note, a greeting): the Writer sets it in the
+   * form, marked with Undo. Only a text field can be; every field that is not is proposed.
+   */
+  direct?: true;
+  /** The one direction this form declares safe, from the saved value: a value that goes that way is set, any other is proposed. */
+  safe?: (value: string, saved: string) => boolean;
   /** The page's own check of a value with the rest of the form: a problem refuses it. */
   problem?: (value: string, form: Readonly<Record<string, string>>) => string | undefined;
 }
@@ -50,18 +59,26 @@ function dayOf(value: string): string | undefined {
   return Number.isNaN(at) ? undefined : new Date(at).toISOString().slice(0, 10);
 }
 
+/** Whether the Writer may put a value straight into this field: free text a form declares direct, or the safe way. */
+export function setsDirectly(form: PlainForm, field: PlainField, value: string, saved: string): boolean {
+  if (form.proposeOnly) return false;
+  if (field.direct && field.type === "text") return true;
+  return Boolean(field.safe?.(value, saved));
+}
+
 /** The JSON Schema of one field's argument. */
-function schemaOf(field: PlainField): Record<string, unknown> {
-  const about = { description: field.label };
+function schemaOf(form: PlainForm, field: PlainField): Record<string, unknown> {
+  const how = form.proposeOnly || !(field.direct && field.type === "text") ? ` (${field.safe && !form.proposeOnly ? "proposed, unless it goes the safe way" : "proposed to the person, not set"})` : "";
+  const about = { description: `${field.label}${how}` };
   switch (field.type) {
     case "choice":
-      return { type: "string", enum: (field.choices ?? []).map((c) => c.value), ...about, description: `${field.label}: ${(field.choices ?? []).map((c) => `${c.value} (${c.label})`).join(", ")}` };
+      return { type: "string", enum: (field.choices ?? []).map((c) => c.value), description: `${about.description}: ${(field.choices ?? []).map((c) => `${c.value} (${c.label})`).join(", ")}` };
     case "switch":
       return { type: "string", enum: SWITCH, ...about };
     case "number":
-      return { type: "string", pattern: "^-?\\d+$|^$", ...about, description: `${field.label}: a whole number${field.min !== undefined ? ` from ${field.min}` : ""}${field.max !== undefined ? ` to ${field.max}` : ""}; empty for the default` };
+      return { type: "string", pattern: "^-?\\d+$|^$", description: `${about.description}: a whole number${field.min !== undefined ? ` from ${field.min}` : ""}${field.max !== undefined ? ` to ${field.max}` : ""}; empty for the default` };
     case "date":
-      return { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$|^$", ...about, description: `${field.label}: a date as YYYY-MM-DD, or empty` };
+      return { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$|^$", description: `${about.description}: a date as YYYY-MM-DD, or empty` };
     default:
       return { type: "string", ...(field.max ? { maxLength: field.max } : {}), ...about };
   }
@@ -73,8 +90,8 @@ export function fillTool(form: PlainForm): FormTool {
     name: FILL,
     description: form.proposeOnly
       ? "Proposes values for the form the person has open: each is shown beside its field, and nothing changes until they press Use. Give only the fields to change."
-      : "Sets fields of the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. A value that loosens the server is not set but shown to them as a proposal. Give only the fields to change.",
-    parameters: { type: "object", properties: Object.fromEntries(form.fields.map((f) => [f.name, schemaOf(f)])), additionalProperties: false },
+      : "Fills the form the person has open, with the checks a typed value goes through. It saves nothing: the person reads the form and saves it. Only free text (a note, a greeting, a summary) is set in the form; every other value (a number, a date, a list, a switch, a choice) is shown to the person as a proposal beside the saved value, and the form keeps its value until they press Use. Give only the fields to change.",
+    parameters: { type: "object", properties: Object.fromEntries(form.fields.map((f) => [f.name, schemaOf(form, f)])), additionalProperties: false },
   };
 }
 
@@ -101,10 +118,11 @@ function shapeProblem(field: PlainField, value: string): string | undefined {
 }
 
 /**
- * One call of `fill_form` on the form as it is: the values it would hold, or every problem and nothing set. A value
- * that loosens the server, or any value of a form that proposes only, goes to `proposed` and not into the form.
+ * One call of `fill_form` on the form as it is (`now`), judged against what is saved (`saved`): the values it would
+ * hold, or every problem and nothing set. Only a value `setsDirectly` allows goes into the form; every other goes to
+ * `proposed`, and the form keeps its value.
  */
-export function fill(form: PlainForm, now: Readonly<Record<string, string>>, args: unknown): Filled {
+export function fill(form: PlainForm, now: Readonly<Record<string, string>>, saved: Readonly<Record<string, string>>, args: unknown): Filled {
   const given = typeof args === "object" && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
   const problems: string[] = [];
   const next: Record<string, string> = { ...now };
@@ -127,19 +145,23 @@ export function fill(form: PlainForm, now: Readonly<Record<string, string>>, arg
       problems.push(wrong);
       continue;
     }
-    if (form.proposeOnly || field.loosens?.(value)) proposed[name] = value;
-    else {
+    if (setsDirectly(form, field, value, saved[name] ?? "")) {
       next[name] = value;
       set.push(name);
-    }
+    } else proposed[name] = value;
   }
+  // the page's own checks: of what is set, with the form as it would be; of the proposals, as if they were all used
   for (const name of set) {
-    const field = byName.get(name);
-    const wrong = field?.problem?.(next[name] ?? "", next);
+    const wrong = byName.get(name)?.problem?.(next[name] ?? "", next);
+    if (wrong) problems.push(wrong);
+  }
+  const used = { ...next, ...proposed };
+  for (const [name, value] of Object.entries(proposed)) {
+    const wrong = byName.get(name)?.problem?.(value, used);
     if (wrong) problems.push(wrong);
   }
   if (!Object.keys(given).length) problems.push("Nothing was given: name the fields to change");
-  return problems.length ? { ok: false, problems } : { ok: true, values: next, set, proposed };
+  return problems.length ? { ok: false, problems: [...new Set(problems)] } : { ok: true, values: next, set, proposed };
 }
 
 /** A field's value as the Writer reads it. */
@@ -160,7 +182,7 @@ export function fillAnswer(form: PlainForm, filled: Filled): string {
   const proposed = Object.keys(filled.proposed);
   const parts = [
     filled.set.length ? `Set in the form: ${filled.set.join(", ")}.` : "",
-    proposed.length ? `Shown to the person as a proposal, not set: ${proposed.join(", ")}. Nothing changes until they press Use.` : "",
+    proposed.length ? `Shown to the person as a proposal beside the saved value, not set: ${proposed.join(", ")}. The form keeps its value until they press Use.` : "",
     "The form now:",
     ...readBack(form, filled.values),
   ];

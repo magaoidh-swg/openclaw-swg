@@ -28,23 +28,31 @@ export interface Loaded<T> {
   reload: () => void;
 }
 
-/** Fetch a value, again whenever the store changes or `reload` is called. */
-export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]): Loaded<T> {
+/**
+ * Fetch a value, again whenever the store changes or `reload` is called. `keyed`: the value is one entry's (a ticket's,
+ * a lore entry's): while another entry's is fetched, the one before is not shown, so that nothing drawn from it (a form
+ * the Writer filled) carries over to the next (#481 review). Otherwise the value before stays until the new one comes.
+ */
+export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[], { keyed = false }: { keyed?: boolean } = {}): Loaded<T> {
   const { tick } = useLive();
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
+  const key = keyed ? JSON.stringify(deps) : "";
+  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean; key: string }>({ loading: true, key });
   const [again, setAgain] = useState(0);
   useEffect(() => {
     let current = true;
     load()
-      .then((data) => current && setState({ data, loading: false }))
+      .then((data) => current && setState({ data, loading: false, key }))
       .catch((e: unknown) => {
         if (e instanceof SignedOut) window.dispatchEvent(new Event("gm:signed-out"));
-        else if (current) setState((s) => ({ ...s, error: e instanceof Error ? e.message : String(e), loading: false }));
+        else if (current) setState((s) => ({ ...s, error: e instanceof Error ? e.message : String(e), loading: false, key }));
       });
     return () => {
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick, again]);
-  return { ...state, reload: () => setAgain((n) => n + 1) };
+  const reload = () => setAgain((n) => n + 1);
+  if (state.key !== key) return { loading: true, reload };
+  const { key: _, ...loaded } = state;
+  return { ...loaded, reload };
 }

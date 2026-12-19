@@ -23,7 +23,7 @@ import { byState, callStandings, CLOSED_AS, lastEntry, reportsOf, saidBy, stateL
 import { ActionsOff, useTools } from "@/pages/operate";
 import { FeedbackBox } from "@/components/feedback";
 import { PageFormLines, usePageForm } from "@/components/page-form";
-import type { PlainForm } from "@/lib/page-form";
+import { ticketForm } from "@/lib/plain-forms";
 
 const stateVariant = (t: Pick<Ticket, "state" | "closedAs">): "default" | "secondary" | "destructive" | "outline" =>
   t.state === "planned" ? "default" : t.state === "refused" ? "destructive" : t.state === "closed" ? "outline" : "secondary";
@@ -194,21 +194,9 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
   const [as, setAs] = useState<ClosedAs>("not_a_fault");
   const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false);
-  // the Writer can write the note and the closing for the person, who adds or closes it themselves (#481)
-  const open = d.ticket.state !== "closed";
-  const form: PlainForm = {
-    kind: "ticket",
-    entry: String(d.ticket.id),
-    fields: [
-      { name: "note", label: "Note", type: "text", max: 2000 },
-      ...(open
-        ? [
-            { name: "closed_as", label: "How it ended", type: "choice" as const, choices: CLOSED_AS.map((c) => ({ value: c.value, label: c.label })) },
-            { name: "summary", label: "Summary", type: "text" as const, max: 2000 },
-          ]
-        : []),
-    ],
-  };
+  // the Writer can write the note and the summary for the person, who adds or closes it themselves; how it ended it
+  // proposes (lib/plain-forms.ts, #481). The page keys this by the ticket: nothing carries over to another one.
+  const form = ticketForm(String(d.ticket.id), d.ticket.state !== "closed");
   const writer = usePageForm(
     form,
     { note, closed_as: as, summary },
@@ -217,8 +205,7 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
       setAs((next.closed_as ?? as) as ClosedAs);
       setSummary(next.summary ?? "");
     },
-    undefined,
-    d.actions,
+    { saved: { note: "", closed_as: "not_a_fault", summary: "" }, on: d.actions },
   );
   if (!d.actions) return <ActionsOff />;
   // `sent` empties the field that was sent, and no other: a summary being written outlives a note
@@ -344,7 +331,8 @@ function AttachedChat({ report }: { report: AttachedReport }) {
 
 export function TicketPage() {
   const { id = "" } = useParams();
-  const detail = useLoad(() => api.ticket(Number(id)), [id]);
+  // keyed: while another ticket is fetched the one before is not drawn, and its form goes with it (#481 review)
+  const detail = useLoad(() => api.ticket(Number(id)), [id], { keyed: true });
   const tools = useTools();
   const labels = new Map((tools?.tools ?? []).map((t) => [t.name, t.label]));
   return (
@@ -478,7 +466,7 @@ export function TicketPage() {
               </Section>
             ) : null}
             <Section title="What you can do">
-              <TicketActions d={d} onChanged={detail.reload} />
+              <TicketActions key={d.ticket.id} d={d} onChanged={detail.reload} />
             </Section>
             <Section title="Your feedback">
               <FeedbackBox kind="ticket" subject={String(t.id)} />

@@ -58,7 +58,7 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/setup": { own: { label: "Setup", group: "Setup", about: "The first-run setup: five steps from a new installation to an agent that answers a player in game, each with what is true on this server now." }, shows: [], secrets: true },
   "/approvals": { shows: ["list"] },
   "/tickets": { shows: ["list"] },
-  "/tickets/:id": { of: "/tickets", shows: ["list", "form"], entry: "ticket", tools: [FILL], forms: { ticket: "The answer to this ticket: a note added to it, or how it is closed (closed as, and a summary of what was wrong, checked and done). Nothing is added or closed by you: the person presses Add note or Close" } },
+  "/tickets/:id": { of: "/tickets", shows: ["list", "form"], entry: "ticket", tools: [FILL], forms: { ticket: "The answer to this ticket: a note added to it, or how it is closed (closed as, and a summary of what was wrong, checked and done). You write the note and the summary into the form; how it ended is shown to the person as a proposal. Nothing is added or closed by you: the person presses Add note or Close" } },
   "/arcs": { shows: ["list"] },
   "/arcs/:id": { of: "/arcs", shows: ["list"], entry: "arc" },
   "/stories": { shows: ["list"] },
@@ -73,12 +73,14 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/lore": { shows: ["list"] },
   "/lore/new": { of: "/lore", shows: ["form"], entry: "lore entry", fresh: true, tools: LORE_TOOLS },
   "/lore/:id": { of: "/lore", shows: ["list", "form"], entry: "lore entry", tools: LORE_TOOLS },
-  "/roadmap": { shows: ["list", "form"], tools: [FILL], forms: { arc_dates: "The dates of one arc on the roadmap: not before, start by and end by. Nothing is saved by you: the person presses Save" } },
-  "/agents": { shows: ["list", "form"], tools: [FILL], forms: { name: "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. A wider \"who may use it\", or a name switched back on, loosens the server: it is shown as a proposal. Nothing is saved by you: the person presses Save" } },
+  "/roadmap": { shows: ["list"] },
+  // one arc's dates, open beside the roadmap and not in a dialog, so the Writer's panel stays usable (#481 review)
+  "/roadmap/:id": { of: "/roadmap", shows: ["list", "form"], entry: "arc", tools: [FILL], forms: { arc_dates: "The dates of one arc on the roadmap: not before, start by and end by. Every date you give is shown to the person as a proposal beside the saved one: nothing changes in the form until they press Use, and nothing is saved by you: the person presses Save" } },
+  "/agents": { shows: ["list", "form"], tools: [FILL], forms: { name: "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save" } },
   "/agents/external": { shows: ["list"] },
   "/rules": { shows: ["list", "form"], tools: [FILL], forms: { rules: "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it" } },
   "/activity": { shows: ["list"] },
-  "/tells": { shows: ["list", "form"], tools: [FILL], forms: { name: "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. A wider \"who may use it\", or a name switched back on, loosens the server: it is shown as a proposal. Nothing is saved by you: the person presses Save" } },
+  "/tells": { shows: ["list", "form"], tools: [FILL], forms: { name: "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save" } },
   "/turns": { shows: ["list"] },
   "/changes": { shows: ["list"] },
   "/given": { shows: ["list"] },
@@ -86,7 +88,7 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/usage": { shows: ["list"] },
   "/events": { shows: ["list"] },
   "/audit": { shows: ["list"], secrets: true },
-  "/settings": { shows: ["list", "form"], secrets: true, tools: [FILL], forms: { arc_schedule: "How the arcs on the roadmap are run on this server: whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once. Nothing is saved by you: the person presses Save" } },
+  "/settings": { shows: ["list", "form"], secrets: true, tools: [FILL], forms: { arc_schedule: "How the arcs on the roadmap are run on this server: whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). Nothing is saved by you: the person presses Save" } },
   "/connect": { shows: ["list"], secrets: true },
   "/words": { shows: ["list"] },
   "/tools": { own: { label: "Tools", group: "Setup", about: "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call." }, shows: ["list"] },
@@ -214,6 +216,15 @@ export function registry(): Record<string, PageInfo> {
       return [route, { name: own.label, group: own.group, about: own.about, ...(page.entry ? { entry: page.entry } : {}), ...(page.fresh ? { fresh: true as const } : {}), tools: toolsOf(route), ...(page.forms ? { forms: { ...page.forms } } : {}) }];
     }),
   );
+}
+
+/** The entry an address's `:param` names, decoded; undefined when it does not decode. */
+export function entryParam(param: string): string | undefined {
+  try {
+    return decodeURIComponent(param);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The entry an address names, as it is told: decoded, and hidden unless it is the shape of an entry and no key. */

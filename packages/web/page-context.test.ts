@@ -84,7 +84,9 @@ describe("the registry of pages", () => {
     for (const tool of PAGES["/lore/:id"]?.tools ?? []) expect(`${form}${arc}${story}${suggest}`, `${tool} is a form tool of the page`).toContain(`"${tool}"`);
     expect(PAGES["/news"]?.tools).toEqual(["set_fields"]);
     // the plain forms (#481, step 5): one tool, and words for each kind of form the page holds
-    for (const route of ["/tickets/:id", "/roadmap", "/agents", "/tells", "/rules", "/settings"]) {
+    // an arc's dates have an address of their own (/roadmap/:id), not a dialog over the roadmap (#481 review)
+    expect(PAGES["/roadmap"]?.tools).toBeUndefined();
+    for (const route of ["/tickets/:id", "/roadmap/:id", "/agents", "/tells", "/rules", "/settings"]) {
       expect(PAGES[route]?.tools, route).toEqual([FILL]);
       expect(Object.keys(PAGES[route]?.forms ?? {}).length, route).toBe(1);
     }

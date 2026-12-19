@@ -8,7 +8,7 @@
 // packages/web/page-tools.test.ts.
 import type { FormTool } from "./form-tools";
 import type { ContentKind } from "./kinds";
-import { ENTRY_SHAPE, FILTER, PAGES, listWords, routeAt, type ListReport } from "./page-context";
+import { ENTRY_SHAPE, FILTER, PAGES, entryParam, listWords, routeAt, type ListReport } from "./page-context";
 
 /** The kinds a new lore entry's page can be opened at (`/lore/new?kind=`). */
 const NEW_KINDS: readonly ContentKind[] = ["setting", "theme", "event", "cast", "place", "story", "arc"];
@@ -130,4 +130,33 @@ export function filterAnswer(list: ListReport | undefined, typed: string, secret
   const named = list.name === "list" ? "The list" : `The list ${list.name}`;
   if (list.typed !== typed && typed.trim()) return `${named} has no text filter on this page: nothing was typed. It shows ${listWords(list, secrets)}.`;
   return `${named} shows ${listWords(list, secrets)}.`;
+}
+
+/** Where a request offered its page tools (#481 review): the address, and the form open then (its kind and entry). */
+export interface Offer {
+  path: string;
+  form?: { kind: string; entry?: string };
+}
+
+/**
+ * Why a page tool call offered at `offer` cannot run now, in one sentence; undefined when it can. A call is run only on
+ * the page that offered it, and a form's call only on the same entry's form: a note the Writer was asked to write on
+ * ticket 12 is never set in ticket 13's form, whatever the person opened since.
+ */
+export function staleCall(offer: Offer | undefined, path: string, form: { kind: string; entry?: string } | undefined, formTool: boolean): string | undefined {
+  if (!offer) return undefined;
+  if (path !== offer.path) return `The page changed since this was asked (it was ${offer.path}, it is ${path} now): nothing was done. Ask again about the page open now.`;
+  if (!formTool) return undefined;
+  if (!offer.form || !form || form.kind !== offer.form.kind || form.entry !== offer.form.entry) return "The form open now is not the one this was asked about (another entry's, or none): nothing was set. Ask again about the form open now.";
+  return undefined;
+}
+
+/**
+ * Whether a form with this entry is the one the address names: on an entry's page (`/tickets/:id`), only that entry's
+ * form is told and lent, so a page still drawing the entry before (while the next is fetched) lends nothing.
+ */
+export function formOfAddress(pathname: string, entry: string | undefined): boolean {
+  const at = routeAt(pathname);
+  if (!at || at.param === undefined || !PAGES[at.route]?.entry || entry === undefined) return true;
+  return entry === entryParam(at.param);
 }

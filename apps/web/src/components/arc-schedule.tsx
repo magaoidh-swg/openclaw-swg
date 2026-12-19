@@ -13,7 +13,7 @@ import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { act } from "@/pages/operate";
 import { PageFormLines, usePageForm } from "@/components/page-form";
-import type { PlainForm } from "@/lib/page-form";
+import { scheduleForm } from "@/lib/plain-forms";
 
 /** Release the schedule held by Stop everything: the arc tool's `release`, as the operator. */
 async function release(done: () => void): Promise<void> {
@@ -27,23 +27,17 @@ export function ScheduleSettings() {
   const [many, setMany] = useState("");
   const [busy, setBusy] = useState(false);
   const v = view.data;
-  // the Writer can type how many arcs run at once; the switch is saved as it is changed, so it is only proposed (#481)
-  const form: PlainForm = {
-    kind: "arc_schedule",
-    fields: [
-      { name: "on", label: "Arcs start and end by their schedules", type: "switch", loosens: () => true },
-      { name: "at_once", label: "Arcs at once", type: "number", min: 1, max: 20 },
-    ],
-  };
-  const writer = usePageForm(
-    form,
-    { on: v?.on ? "on" : "off", at_once: many },
-    (next) => setMany(next.at_once ?? ""),
-    (field, value) => {
+  // The Writer proposes; the person uses (#481). The switch is saved as it is changed, so it is never set: Use is the
+  // switch's own save. Fewer arcs at once than are saved is the one change it may type in itself (the person saves it).
+  const form = scheduleForm();
+  const writer = usePageForm(form, { on: v?.on ? "on" : "off", at_once: many }, (next) => setMany(next.at_once ?? ""), {
+    saved: { on: v?.on ? "on" : "off", at_once: v ? String(v.atOnce) : "" },
+    use: (field, value) => {
       if (field === "on") void save({ on: value === "on" }, value === "on" ? "Arcs start and end by their schedules again" : "No arc starts, ends or is missed by its schedule until this is on again");
+      else setMany(value);
     },
-    Boolean(v?.actions),
-  );
+    on: Boolean(v?.actions),
+  });
   if (!v) return view.error ? <p className="text-sm text-muted-foreground">The schedule's settings cannot be read: {view.error}</p> : null;
   async function save(change: { on?: boolean; atOnce?: number }, done: string) {
     setBusy(true);

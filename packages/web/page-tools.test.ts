@@ -3,7 +3,7 @@
 // open anything but a page of the registry, or reach the service in another way than a link would.
 import { describe, expect, it } from "vitest";
 import { PAGES, routeAt, toolsOf, type ListReport } from "../../apps/web/src/lib/page-context.ts";
-import { ENTRY_PAGES, OPENABLE, OPEN_ENTRY, OPEN_PAGE, PAGE_TOOLS, SET_FILTER, entryAddress, filterAnswer, filterList, filtered, pageAddress } from "../../apps/web/src/lib/page-tools.ts";
+import { ENTRY_PAGES, OPENABLE, OPEN_ENTRY, OPEN_PAGE, PAGE_TOOLS, SET_FILTER, entryAddress, filterAnswer, filterList, filtered, formOfAddress, pageAddress, staleCall } from "../../apps/web/src/lib/page-tools.ts";
 
 const LIST: ListReport = { name: "list", view: { from: 1, to: 8, matched: 8, total: 8, page: 1, pages: 1 }, filters: [], sort: "when, descending", typed: "" };
 const oneSentence = (text: string) => expect(text.match(/[.!?](\s|$)/g)?.length ?? 0, text).toBeLessThanOrEqual(2);
@@ -82,5 +82,38 @@ describe("the page tools", () => {
     expect(SET_FILTER.name).toBe("set_filter");
     const offered = new Set(Object.keys(PAGES).flatMap(toolsOf));
     for (const name of offered) expect(name, name).not.toMatch(/save|approve|publish|start|delete|draft/);
+  });
+});
+
+// The review of #481: a note the Writer was asked to write on ticket 12 never lands in ticket 13's form.
+describe("a page tool call is bound to the page and the entry that offered it", () => {
+  const ticket12 = { path: "/tickets/12", form: { kind: "ticket", entry: "12" } };
+
+  it("runs where it was offered", () => {
+    expect(staleCall(ticket12, "/tickets/12", { kind: "ticket", entry: "12" }, true)).toBeUndefined();
+    expect(staleCall({ path: "/turns" }, "/turns", undefined, false)).toBeUndefined();
+    expect(staleCall(undefined, "/turns", undefined, false)).toBeUndefined();
+  });
+
+  it("is refused in a sentence once the person opened another ticket, and sets nothing", () => {
+    expect(staleCall(ticket12, "/tickets/13", { kind: "ticket", entry: "13" }, true)).toMatch(/^The page changed since this was asked \(it was \/tickets\/12, it is \/tickets\/13 now\): nothing was done\./);
+    // a move or a filter offered on one page is not run on another either
+    expect(staleCall({ path: "/turns" }, "/stories", undefined, false)).toMatch(/^The page changed/);
+  });
+
+  it("is refused when the form on the same address is another entry's, or gone", () => {
+    expect(staleCall(ticket12, "/tickets/12", { kind: "ticket", entry: "13" }, true)).toMatch(/^The form open now is not the one this was asked about/);
+    expect(staleCall(ticket12, "/tickets/12", undefined, true)).toMatch(/^The form open now is not the one/);
+    expect(staleCall({ path: "/tickets/12" }, "/tickets/12", { kind: "ticket", entry: "12" }, true)).toMatch(/^The form open now is not the one/);
+  });
+
+  it("lends a form on an entry's page only when it is that entry's: a page still drawing ticket 12 at /tickets/13 lends nothing", () => {
+    expect(formOfAddress("/tickets/13", "12")).toBe(false);
+    expect(formOfAddress("/tickets/13", "13")).toBe(true);
+    expect(formOfAddress("/roadmap/the-raids", "the-raids")).toBe(true);
+    expect(formOfAddress("/roadmap/the-raids", "other-arc")).toBe(false);
+    expect(formOfAddress("/lore/theme-spice", "theme-spice")).toBe(true);
+    // a page whose address names no entry (a name's form on Agents) lends its form as it is
+    expect(formOfAddress("/agents", "O'Brien")).toBe(true);
   });
 });

@@ -408,7 +408,8 @@ class StrandsRunner:
         # is over, and when it broke: a turn that failed has still been paid for.
         try:
             closing = form_closing(page) if page else CLOSING if saves else LOOKED_CLOSING
-            async for event in self._turn(agent, message(prompt, seen), closing):
+            form = page.form.told() if page is not None and page.form is not None else None
+            async for event in self._turn(agent, message(prompt, seen, form), closing):
                 yield event
         except Exception:
             yield Used(tokens_from(agent.event_loop_metrics))
