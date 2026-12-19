@@ -8,7 +8,11 @@ and how the arc can end (``arc_steps``). On a story's form it writes the story w
 two quests with their steps (``story_step``). Asked for a suggestion (the form offers suggest_field alone) it
 suggests one value for that field (``suggest_step``). Asked "what do you see" it says back what it was given of the
 page: the service's words in its instructions, the page's data beside the message, and the tools it holds
-(``seen_step``, #481). Words in the request choose what is shown: see ``next_step``.
+(``seen_step``, #481). From the panel it acts on the page (``page_step``, #481 steps 3 to 5): "filter for <word>"
+types into the list's filter, "open a new <kind>" opens that form and then fills it in, "the personal profile" on the
+Rules page proposes it, "note: <words>" on a ticket's page writes the note, "greeting: <words>" on a name's form
+writes its greeting, and "open it to everyone" there proposes a wider name with no daily cap. Words in the request
+choose what is shown: see ``next_step``.
 
 Run, with the settings the Studio needs in the environment (STUDIO_DATABASE_URL, STUDIO_CORE_URL, STUDIO_MCP_TOKEN)
 and STUDIO_MODEL_PROVIDER=ollama STUDIO_MODEL_ID=scripted so that no key is asked for:
@@ -221,6 +225,63 @@ def suggest_step(spec: dict[str, Any], results: list[dict[str, Any]], form: str)
     return ("suggest_field", {"field": field, "value": SUGGESTIONS.get(field, "A value")})
 
 
+def called(messages: list[dict[str, Any]]) -> dict[str, str]:
+    """The name of each tool called in the conversation, by its call's id."""
+    return {
+        str(block["toolUse"]["toolUseId"]): str(block["toolUse"]["name"])
+        for message in messages
+        for block in message.get("content", [])
+        if "toolUse" in block
+    }
+
+
+KINDS = ("setting", "theme", "event", "cast", "place", "story", "arc")
+
+
+def page_step(text: str, results: list[dict[str, Any]], names: dict[str, str], tools: set[str]) -> Any:
+    """A move of the panel's (#481): the page's own tools, before or instead of a form's. None: not this one."""
+    done = [names.get(str(result.get("toolUseId")), "") for result in results]
+    lower = text.lower()
+    if "filter for " in lower and "set_filter" in tools:
+        if "set_filter" in done:
+            result = results[done.index("set_filter")]
+            said = " ".join(str(block.get("text", "")) for block in result.get("content", []))
+            if result.get("status") == "error":
+                return f"The page refused the filter: {said}"
+            return f"I filtered the list for you. {said} Nothing was changed."
+        return ("set_filter", {"text": lower.split("filter for ", 1)[1].split()[0].strip(".,")})
+    if "personal profile" in lower and "fill_form" in tools:
+        if "fill_form" in done:
+            return "I proposed the Personal profile: press Use under the form to change to it. Nothing changed yet."
+        return ("fill_form", {"profile": "personal"})
+    if "note:" in lower and "fill_form" in tools:
+        if "fill_form" in done:
+            return "I wrote the note into the form: read it, then press Add the note."
+        return ("fill_form", {"note": text.split(":", 1)[1].strip()[:2000]})
+    if "greeting:" in lower and "fill_form" in tools:
+        if "fill_form" in done:
+            return "I wrote the greeting into the form: read it, then press Save."
+        return ("fill_form", {"greeting": text.split(":", 1)[1].strip()[:200]})
+    if "open it to everyone" in lower and "fill_form" in tools:
+        if "fill_form" in done:
+            return "I proposed that everyone may use it, and no daily cap: press Use beside each to take it."
+        return ("fill_form", {"access": "everyone", "dayCost": "0"})
+    wants = next((kind for kind in KINDS if f"open a new {kind}" in lower), None)
+    if wants and "open_page" in tools and "open_page" not in done:
+        return ("open_page", {"page": "/lore/new", "kind": wants})
+    return None
+
+
+def after_move(results: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
+    """The results since the last move: what the form on the page that opened has answered."""
+    moved = [
+        at
+        for at, result in enumerate(results)
+        if names.get(str(result.get("toolUseId"))) in {"open_page", "open_entry"}
+    ]
+    return results[moved[-1] + 1 :] if moved else results
+
+
 def properties(spec: dict[str, Any]) -> set[str]:
     """The names of a tool's arguments."""
     return set(spec.get("inputSchema", {}).get("json", {}).get("properties", {}))
@@ -328,12 +389,17 @@ class ScriptedModel(Model):
         text, results = asked(messages)
         suggest = next((spec for spec in specs if spec["name"] == "suggest_field"), None)
         system = str((args[1] if len(args) > 1 else kwargs.get("system_prompt")) or "")
+        names = called(messages)
+        tools = {str(spec["name"]): properties(spec) for spec in specs}
+        moved = page_step(text, results, names, set(tools)) if suggest is None else None
         step = (
             seen_step(system, messages, specs)
             if WHAT_DO_YOU_SEE in text.lower()
             else suggest_step(suggest, results, system)
             if suggest is not None
-            else next_step(text, results, {str(spec["name"]): properties(spec) for spec in specs})
+            else moved
+            if moved is not None
+            else next_step(text, after_move(results, names), tools)
         )
         yield {"messageStart": {"role": "assistant"}}
         if not results:

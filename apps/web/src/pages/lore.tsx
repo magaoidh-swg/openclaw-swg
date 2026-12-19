@@ -1150,7 +1150,8 @@ function RehearseStory({ content }: { content: Content }) {
 
 export function LoreItemPage() {
   const { id = "" } = useParams();
-  const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[]; outline?: string }>(`content/${id}`), [id]);
+  // keyed: another entry's form is never drawn from the one before (#481 review)
+  const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[]; outline?: string }>(`content/${id}`), [id], { keyed: true });
   async function move(to: ContentState) {
     try {
       await api.setContentState(id, to);
@@ -1238,7 +1239,7 @@ export function LoreItemPage() {
               </Card>
             </Section>
           ) : (
-          <Editor key={c.version} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [], ...(c.scope?.sides ? { sides: c.scope.sides } : {}), ...(c.scope?.levels ? { levels: c.scope.levels } : {}) } }} onSaved={() => detail.reload()} />
+          <Editor key={`${c.id}:${c.version}`} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [], ...(c.scope?.sides ? { sides: c.scope.sides } : {}), ...(c.scope?.levels ? { levels: c.scope.levels } : {}) } }} onSaved={() => detail.reload()} />
           )}
           <Section title="History">
             <Card>

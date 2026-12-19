@@ -39,7 +39,7 @@ are reserved ([the protocol](../docs/design/gm-bridge-protocol.md#hello-what-thi
 | `gm_bridge.java` | The console's `runScript` (`game any` or `game <pid>`): every verb comes in here | No verb at all |
 | `gm_bridge_player.java` | Attached to each player at login (`base_player.java`); the player's triggers `OnLogin`, `OnLogout`, `OnSurveyDataReceived`, `OnPlayerReportedChat`, `OnSomeTaskCompleted`, `OnAddedToGroup`, `OnGroupFormed`, `OnGroupMembersChanged`, `OnCollectionSlotModified`, and the windows' callbacks | No player verb, no `login`, `logout`, `survey`, `report` or `interest` event, no answer to `ask` |
 | `gm_actor.java` | Attached to each actor of `scene` (and a listening `world` character); its triggers: speech heard, emotes seen, a trigger volume, damage, incapacitation, death, a gift | Actors that neither report nor react |
-| `gm_chronicle.java` | Attached to a Chronicle holocron the bridge starts; the quest object's messages, `OnTransferred`, `OnDestroy` | No `chronicle` event; tasks opened together not marked in the journal |
+| `gm_chronicle.java` | Attached to a Chronicle holocron the bridge starts; the quest object's messages (its `startPerform` and `CheckPerformanceComplete` in place of the game's own), `OnTransferred`, `OnDestroy` | No `chronicle` event; tasks opened together not marked in the journal; a perform task never completes |
 | `gm_prop.java` | Attached to a `prop`; its menu and the opening of a container | A prop that does nothing when used |
 | `gm_world.java` | Attached to the keeper of a `world` npc change | No character kept or put back |
 | `gm_news.java` | Attached to NewsNet terminals by `terminal_newsnet.tpf`; their menu, `OnInitialize`, a trigger volume | The game's own headline only, and no call-out |
@@ -159,8 +159,8 @@ cd /swg-main/exe/linux && printf '%s\n' 'game any runScript gm.gm_bridge hello i
   | timeout 20 ./bin/ServerConsole -- -s ServerConsole serverAddress=127.0.0.1 serverPort=61000
 ```
 
-The answer holds `OK h1 protocol=2 bridge=10 verbs=…`, and at its end `reserved=gm:1,support:1`
-when the reserved names are in the running game. No `OK` line at all, after the game has started,
+The answer holds `OK h1 protocol=2 bridge=10 verbs=…`, then `reserved=gm:1,support:1` when the
+reserved names are in the running game, and at its end `chroniclePerform=1 lootGrant=1`. No `OK` line at all, after the game has started,
 means the scripts are not in the running game (or are older than bridge 1).
 
 The chat server's change is seen by a tell: `/tell GM hello` from a test character, then

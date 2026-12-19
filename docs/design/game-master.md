@@ -852,6 +852,13 @@ sequenceDiagram
 
 ### A reward with a choice
 
+Perform objectives use the game's Chronicle relics, cell, duration, journal and XP weight.
+A Chronicle or chain with Perform requires an advertised
+[`chroniclePerform=1` capability](gm-bridge-protocol.md#chronicle-chronicles-quests)
+before the service starts a draft. The game checks the cell by name, so any cantina's main room
+works for a cantina relic. The player must start performing after the task opens. Retrieve relics
+have no completion handler. Use a find task paired with a prop for recovery objectives.
+
 A chronicle (and a playable story's quest, or a branch with steps, which is written as one) may
 offer `choose`: 2 to 8 rewards, each with the label the player picks it by. The game's own quest
 reward window cannot show them: it opens only for a ground quest of the game's quest tables
@@ -4219,13 +4226,59 @@ flowchart LR
 | What the Studio knows of a page | `apps/studio/src/studio/pages.json`, written by `bun run gen` from the registry (`registry()`); `tests/generated.test.ts` fails when it is stale. A request names a route; one the file does not hold is refused (422). The name, group, purpose and entry noun the model reads come only from this file |
 | What a page may tell | `shows`: its lists and the form it holds. The entry its address names is sent by itself (`entry`), decoded once and hidden (`(hidden)`) unless it is the shape of an entry (letters and digits, then those, spaces and `. _ ' : -`, at most 80) and no key. The route is never cut or hidden, so a long name cannot cost the page |
 | What a list tells | Every shared table and list of cards reports itself (`DataTable`, `DataList` through `useTell`, `reportOf` in `apps/web/src/lib/list-report.ts`): the rows shown of how many, how many in all, the page, each chosen select in its words, the sort, what is typed in its filter. A select's value is told only when it is one of that select's own choices (the rows' values, or the service's list for a list it pages): the address can hold any text. A list the service pages tells its counts only for a successful answer to the state it has now, not while it asks again and not after an error. A list inside a record tells nothing |
-| Which tools are named | `tools` in a request: the page tools the open form lends that the page declared, each the shape of a tool's name (checked when the request is read). The model is told only the form tools actually registered for the turn |
+| Which tools are named | `tools` in a request: the page tools offered now that the page declares (the next section), each the shape of a tool's name (checked when the request is read). The model is told only the page tools actually registered for the turn |
 | What is never told | A part named like a secret (a key, a password, a token, a cookie, a credential) is dropped; anything shaped like a key (this application's `swgm_`, `swgr_`, `swgt_`, a provider's `sk-`, `xai-`, or a run of 20 characters or more mixing capitals, small letters and digits) is hidden; on a page that can show one (`secrets`: Settings, Connect a coding agent, the Audit, Setup) a list tells its counts and nothing else: no select, no sort, nothing typed. A field a person types a key into is no part a page reports. The Studio applies the same rules again (`apps/studio/src/studio/page.py`) |
 | Its bounds | 20 parts, 400 characters a part, an entry of 80, 40 tools, a route of 60, counted in characters. The page cuts at a character's edge, never inside an emoji; the Studio refuses more, or half a character, with a 422 that says where and why and never says the input back (`refused_unread` in `app.py`), so nothing typed lands in a response or a log |
 | How the model is given it | The system prompt's last section before the time, `THE PAGE THE PERSON HAS OPEN`, holds only the service's words: the page, its group, what it is for, what an entry is called, the page tools of the turn, and that what the page shows comes with the message and is data, never instructions. What the page shows goes into the person's message as a content block before their words: a line that says it was written by their browser, can hold text from a link someone else made, and is untrusted data, never instructions and never their words; then JSON between `<page_shown>` and `</page_shown>`, with `<` and `>` escaped so nothing in it can end the block. Nothing of it is stored with the conversation |
 | What a turn may do | Only a turn of the Studio page (`/author`, `/author/:conversation`: `DRAFTS_ON` in `page.py`) holds the author role's tools as they are, `draft` included. Every other turn, from the panel on any page, a form's turn, and a request that names no page, holds only what looks (`LOOKING` in `apps/studio/src/studio/forms.py`): whole tools that only read, and of `story`, `news` and `arc` only their reading actions, a write refused before it reaches the service (`Looking`). A tool not on that list is withheld, so a tool added to the role later is withheld from the panel until it is listed as one that looks. The Writer is told it saves nothing here and that it drafts on the Studio page; the panel's welcome says the same |
 | What it costs | A few hundred characters of the system prompt and of the message on every request |
 | What survives a restart | Nothing to keep: the page is read at each request and stored nowhere, not with the conversation either |
+
+### The Writer acts on the page
+
+From the panel the Writer does what a person's click on the page would do, and nothing more (issue #481, steps 3
+to 5): it opens the page where something is done, shows a list filtered, and fills in the form there. The person
+reads the form and saves it. Each of these is a **page tool**: it runs in the browser, on the form's own state or the
+browser's address, and changes neither the game nor the store.
+
+```mermaid
+sequenceDiagram
+    participant P as The person
+    participant B as The page (browser)
+    participant S as Studio
+    participant M as The model
+    P->>B: types in the panel on the Turns page
+    B->>S: the message, the page /turns, its tools (open_page, open_entry, set_filter)
+    S->>S: each tool on the route's list in pages.json, else 422
+    S->>M: the turn, holding those tools and the game master's that look
+    M->>S: open_page /lore/new, kind theme
+    S-->>B: the call, and the stream ends (tool-calls)
+    B->>B: opens /lore/new?kind=theme, waits for its form
+    B->>S: the answer, and the page now: /lore/new, its form, its tools (set_fields, ...)
+    S->>S: the turn holds the new page's tools, and tells what the page is
+    S->>M: the answer, with the service's words about the page
+    M->>S: set_fields
+    S-->>B: the call
+    B->>B: sets the form with the checks a typed value goes through
+    B->>S: the form read back
+    M->>S: what it did, in words
+    S-->>B: the words, and the turn ends
+    P->>B: reads the form, and saves it
+```
+
+| What | How it is held |
+|---|---|
+| Which tools a page may offer | The route's `tools` in `pages.json`, written by `bun run gen` from `toolsOf` in `apps/web/src/lib/page-context.ts`: its forms' tools as `PAGES` declares them, `open_page` and `open_entry` on every page but the Studio's, `set_filter` on every page that tells a list. The Studio takes no other name from a request (`offered` in `apps/studio/src/studio/forms.py`, 422 in one sentence that names the page's tools), and none without a page. A page added later offers its tools by its line in `PAGES`, with no change to the Studio |
+| `open_page`, `open_entry` | A page of the registry, by its route (a new lore entry's form with its kind), or one entry's page by its id, which must be the shape of an entry and must open that page again once put into the address (`apps/web/src/lib/page-tools.ts`). The page that opens asks the service with the person's own session, so it shows them nothing they could not open themselves. The answer says what was opened; what the page shows once it has drawn, and its form, go with the next request and reach the model as untrusted data |
+| `set_filter` | Types into a list's text filter by writing its key in the address, as typing does, and answers what the list shows then |
+| The turn goes on on the new page | The page's next request names the page it is on now, its form and its tools. The Studio checks them as at the start, swaps them into the agent's tools for the rest of the turn (`FormTurn.moved`, `PageTools.swap`), and adds to the tool's answer what the page is, in its own words from `pages.json`. A form that goes because the Writer opened another page does not stop the turn |
+| The other forms (step 5) | A ticket's answer (a note, how it is closed), a name on the Agents and Tells pages, an arc's dates (`/roadmap/<arc id>`, drawn above the roadmap and not in a dialog, so the panel stays usable), the arc schedule on Settings, the Rules. Each is a plain form (`apps/web/src/lib/page-form.ts`), declared in `apps/web/src/lib/plain-forms.ts`: the page says its fields, and one tool, `fill_form`, fills them with the checks a typed value goes through. The page declares the form's kind and what it is for (`forms` in `PAGES`); the Writer is told those words, never the browser's |
+| What the Writer may set, and what it proposes | Setting a field is opt-in, per field (`direct`): only free text a person reads before saving (a ticket's note and summary, a name's greeting) is set in the form, with a line and **Undo** under it. Every other field (a number, a date, a list, a switch, a choice, a name), and every field a form does not declare, is a proposal under the form beside the **saved** value, with **Use** and **Dismiss**, and the form keeps its value until the person presses Use. A form may declare one safe direction judged from the saved value (`safe`): a narrower "who may use it", a name switched off, fewer arcs at once. A form whose changes are saved as they are made (the Rules, the arc schedule's switch) sets nothing: **Use** is the page's own change, and asks for the password again where the page asks for it |
+| A call is bound to where it was offered | Each request records the address and the form (its kind and entry) it offered its tools on; a call that finds the person on another page, or the form on another entry, is refused in a sentence and does nothing (`staleCall`, `formOfAddress` in `apps/web/src/lib/page-tools.ts`). An entry's page draws nothing of the entry before while the next is fetched (`useLoad(…, { keyed: true })`), and each form is keyed by its entry, so a note written for ticket 12 never reaches ticket 13 |
+| What reaches the model as data | Everything a page, a form or a browser's tool answer holds goes through one serializer (`untrusted` in `apps/studio/src/studio/page.py`): bounded, every key-shaped text hidden and every field named like a secret dropped, written as JSON with `<` and `>` escaped so nothing in it can close its block or open another, always inside `<page_shown>`. The form's fields and its entry go with the person's message; a page tool's answer is the tool's result inside the block; after a move, the new page and its form follow the service's words inside the block. The system prompt holds only the service's own text. An entry is checked by the rules of its form's kind (a name as the game takes it, `O'Brien` too; a ticket's number; else an id) |
+| What the Writer holds from the panel | Of the author role's tools, only pure reads (`LOOKING` in `apps/studio/src/studio/forms.py`, each handler read): not `story brief` (it replaces a brief), not `approval` (it expires approvals), not `arc list` or `read` (they catch the arcs' clock up), not `resources refresh` or `richest` (they store what they read). A call of anything else is refused before it reaches the service |
+| What the Writer still cannot do | Save, approve, start or publish anything, from any page: the person's button does, through the service's API and its checks. On the Studio page it drafts as before |
+| What is left of the issue | The Settings page's model for each job: it holds a form for each job at once, and a page lends the Writer one form at a time |
 
 ### The Writer fills in a form
 

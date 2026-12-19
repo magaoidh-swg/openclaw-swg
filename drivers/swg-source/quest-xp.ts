@@ -32,10 +32,10 @@ export function xpRates(reply: string | undefined): XpRates | undefined {
 }
 export const UNREAD_XP_RATES: XpRates = { multiplier: UNREAD_MULTIPLIER, gcwPercent: STOCK_GCW_PERCENT };
 
-interface Relic {
+export interface Relic {
   type: string;
-  level: number;
-  difficulty: number;
+  level?: number;
+  difficulty?: number;
 }
 
 /** Collection rows inherit their book and collection from the preceding named rows. */
@@ -47,12 +47,17 @@ export function chronicleRelics(text: string): Map<string, Relic> {
     if (row.bookName) book = row.bookName;
     if (row.collectionName) collection = row.collectionName;
     if (book !== "saga_relic_book" || !row.slotName) continue;
+    const relic: Relic = { type: collection };
+    relics.set(row.slotName, relic);
     const data = Object.entries(row).filter(([name, value]) => /^category\d+$/.test(name) && value.startsWith("relic_data"));
     if (data.length > 1) continue;
     const [, level, difficulty] = data[0]?.[1].split(":") ?? ["", "1", "0"];
     if (!level || !difficulty || !/^\d+$/.test(level) || !/^-?\d+$/.test(difficulty)) continue;
     const taskLevel = Number(level);
-    if (taskLevel <= LEVEL_MAX) relics.set(row.slotName, { type: collection, level: taskLevel, difficulty: Math.max(0, Number(difficulty)) });
+    if (taskLevel <= LEVEL_MAX) {
+      relic.level = taskLevel;
+      relic.difficulty = Math.max(0, Number(difficulty));
+    }
   }
   return relics;
 }
@@ -60,6 +65,7 @@ export function chronicleRelics(text: string): Map<string, Relic> {
 export type ChronicleXpTask = { relic?: unknown; count?: unknown; drop?: unknown; find?: unknown };
 
 function weight(relic: Relic, task: ChronicleXpTask): number | undefined {
+  if (relic.level === undefined || relic.difficulty === undefined) return undefined;
   const level = Math.min(5, Math.trunc(relic.level / 20) + 2);
   const count = typeof task.count === "number" ? task.count : 1;
   const large = count > 10 ? 3 : count > 4 ? 1 : 0;
@@ -115,7 +121,7 @@ export function chronicleXp(tasks: readonly ChronicleXpTask[], relics: ReadonlyM
   for (const task of tasks) {
     const relic = relics.get(String(task.relic));
     const taskWeight = relic && weight(relic, task);
-    if (!relic || taskWeight === undefined) {
+    if (relic?.level === undefined || taskWeight === undefined) {
       unknown.push(`the level or task weight of relic ${String(task.relic)}`);
       weights.push(50); // unknown weight can reach the game's 25x clamp
     } else {
