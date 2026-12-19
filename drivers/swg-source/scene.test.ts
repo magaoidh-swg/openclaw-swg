@@ -1,6 +1,7 @@
 // The scene verbs (scene, actor, narrate) and the scene event queue
 // (scene_events) against a fake Docker engine that answers like script.gm.gm_bridge.
 import { afterEach, describe, expect, it } from "vitest";
+import { asPerson } from "../../packages/core/approvals.ts";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { createServer } from "./server.ts";
@@ -204,6 +205,9 @@ describe("chronicle", () => {
   it("sends a draft, each task, then the start, and journals the quest once", async () => {
     const { server, calls } = await boot((c) => ({ ok: true, detail: `${c.params.action} done`, objects: c.params.action === "start" ? ["700"] : undefined }));
     const text = await server.gm.chronicle(quest);
+    // the character's level is read first: the game's own experience for completing the quest is held to the budgets (#543)
+    expect(calls[0]?.method).toBe("inspect");
+    calls.shift();
     expect(calls.map((c) => c.params.action)).toEqual(["draft", "task", "task", "task", "start"]);
     expect(calls[0]?.params).toMatchObject({ title: "The Well at Dusk", by: "Vess Tarkin", text: "Something has been taking water from the old well." });
     expect(calls[2]?.params).toMatchObject({ relic: "relic_goto_global_generic", planet: "tatooine", x: "3900", z: "-4600", place: "The Old Well" });
@@ -215,7 +219,7 @@ describe("chronicle", () => {
   it("stops at the task the game refuses and never starts", async () => {
     const { server, calls } = await boot((c) => (c.params.relic === "relic_goto_global_generic" ? { ok: false, detail: "relic: not a chronicle relic" } : { ok: true, detail: "ok" }));
     await expect(server.gm.chronicle(quest)).rejects.toThrow(/task 2 \(relic_goto_global_generic\) was refused, so nothing was created/);
-    expect(calls.map((c) => c.params.action)).toEqual(["draft", "task", "task"]);
+    expect(calls.filter((c) => c.method === "chronicle").map((c) => c.params.action)).toEqual(["draft", "task", "task"]);
   });
 
   it("validates before sending anything", async () => {
@@ -232,7 +236,9 @@ describe("chronicle", () => {
   it("reads status, and advances or abandons one chronicle", async () => {
     const { server, calls } = await boot((c) => ({ ok: true, detail: `${c.params.action} done` }));
     expect(await server.gm.chronicle({ player: "kira", action: "status" })).toBe("status done");
-    await server.gm.chronicle({ player: "kira", action: "advance", chronicle: "700" });
+    // a quest this server did not write: what completing it pays cannot be read, so the advance waits for a person (#543)
+    await expect(server.gm.chronicle({ player: "kira", action: "advance", chronicle: "700" })).rejects.toThrow(/a quest this server did not write/);
+    await asPerson("operator", () => server.gm.chronicle({ player: "kira", action: "advance", chronicle: "700" }));
     await server.gm.chronicle({ player: "kira", action: "abandon", chronicle: "700" });
     expect(calls.map((c) => `${c.params.action} ${c.params.oid ?? ""}`.trim())).toEqual(["status", "advance 700", "abandon 700"]);
   });
@@ -255,7 +261,7 @@ describe("chronicle waypoints and targets", () => {
     const { server, calls } = await boot((c) => ({ ok: true, detail: "ok", objects: c.params.action === "start" ? ["700"] : undefined }));
     const base = { player: "kira", action: "create", title: "Raiders", text: "They are near.", by: "Vess Tarkin" };
     await server.gm.chronicle({ ...base, tasks: [{ relic: "relic_destroy_tusken_raider", title: "Drive them off", text: "At the gate.", count: 3, target: "tusken_raider", planet: "tatooine", x: 3620, z: -4790, place: "Raider Sighting" }] });
-    expect(calls[1]?.params).toMatchObject({ action: "task", target: "tusken_raider", planet: "tatooine", x: "3620", z: "-4790", place: "Raider Sighting", count: "3" });
+    expect(calls.filter((c) => c.method === "chronicle")[1]?.params).toMatchObject({ action: "task", target: "tusken_raider", planet: "tatooine", x: "3620", z: "-4790", place: "Raider Sighting", count: "3" });
     const sent = calls.length;
     await expect(server.gm.chronicle({ ...base, tasks: [{ relic: "relic_destroy_tusken_raider", title: "a", text: "b", planet: "tatooine" }] })).rejects.toThrow(/task 1 x/);
     await expect(server.gm.chronicle({ ...base, tasks: [{ relic: "relic_destroy_tusken_raider", title: "a", text: "b", target: "Tusken Raider" }] })).rejects.toThrow(/task 1 target/);

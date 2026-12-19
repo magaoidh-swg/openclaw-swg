@@ -49,7 +49,8 @@ const READ_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   collection: ["status", "slot"],
   objvar: ["get", "list"],
   chronicle: ["status"],
-  story: ["open", "note", "read", "list", "brief", "close", "archive"],
+  // closing a story the server runs ends its run (its quest abandoned, what it placed taken out): not a read (#543)
+  story: ["open", "note", "read", "list", "brief", "archive"],
   arc: ["list", "read", "note", "roadmap"],
   world: ["list", "gcw_status"],
   news: ["read", "login_read"],

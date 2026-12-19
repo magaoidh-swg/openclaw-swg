@@ -104,6 +104,71 @@ export function listItems(text: string): QuestItemLine[] {
     .flatMap(([col, cell]) => items(cell).map((name) => ({ taskKind: "quest", use: "reward" as const, name, ...(countOf(row[col.replace("NAME", "COUNT")]) ? { count: countOf(row[col.replace("NAME", "COUNT")]) } : {}), support: false })));
 }
 
+/** The game's table of what a quest pays in experience, by its level and tier (groundquests.java:1379). */
+export const QUEST_XP_TABLE = "dsrc/sku.0/sys.shared/compiled/game/datatables/quest/quest_experience.tab";
+
+/** One thing a quest pays, as the budgets count it (packages/core/budget.ts `GiftItem`). */
+export interface PaidLine {
+  kind: string;
+  name?: string;
+  amount: number;
+}
+
+/**
+ * What a ground quest pays (#543), read from its tables as the game pays it: each reward task's row when that task runs
+ * (reward.java:19-49: no level or tier, so its experience is the row's amount), and the quest's own row of the quest
+ * list when it is completed (groundquests.java:1004-1070: its experience is the game's table for the quest's level and
+ * tier, `xp`, unless the level is below 1 or the tier below 0; a tier of 0 pays none). Credits, experience (only with a
+ * type, as the game pays it), items, weapons, armour, loot, one of the exclusive loot to choose, and a badge. A count of
+ * -1 or none is one, as the game makes it. Faction standing and the Galactic Civil War's points are not counted: no budget
+ * counts them. `unknown`: what it pays that cannot be read (the experience table for its tier).
+ */
+export function questPayout(taskText: string, listText: string, xp?: (level: number, tier: number) => number | undefined): { paid: PaidLine[]; unknown: string[] } {
+  const paid: PaidLine[] = [];
+  const unknown: string[] = [];
+  const whole = (cell: string | undefined) => {
+    const n = Number(cell);
+    return Number.isFinite(n) ? Math.trunc(n) : 0;
+  };
+  const count = (cell: string | undefined) => Math.max(1, whole(cell));
+  const thing = (name: string, n: number) => paid.push({ kind: name.startsWith("object/") ? "template" : "static_item", name, amount: n });
+  const pays = (row: Record<string, string>, p: string, xpAmount: number | undefined) => {
+    if (xpAmount && xpAmount > 0 && row[`${p}EXPERIENCE_TYPE`]) paid.push({ kind: "xp", name: row[`${p}EXPERIENCE_TYPE`], amount: xpAmount });
+    const credits = whole(row[`${p}BANK_CREDITS`]);
+    if (credits > 0) paid.push({ kind: "credits", amount: credits });
+    for (const [col, num] of [["ITEM", "COUNT"], ["WEAPON", "COUNT_WEAPON"], ["ARMOR", "COUNT_ARMOR"]] as const) for (const name of items(row[`${p}${col}`])) thing(name, count(row[`${p}${num}`]));
+    for (const [col, num] of [["LOOT_NAME", "LOOT_COUNT"], ["LOOT_NAME_2", "LOOT_COUNT_2"], ["LOOT_NAME_3", "LOOT_COUNT_3"]] as const) for (const name of items(row[`${p}${col}`])) thing(name, count(row[`${p}${num}`]));
+    // the player chooses one of the exclusive loot: the most of any one of them is counted
+    const choice = Object.entries(row)
+      .filter(([col, cell]) => col.startsWith(`${p}EXCLUSIVE_LOOT_NAME`) && cell)
+      .flatMap(([col, cell]) => items(cell).map((name) => ({ name, n: count(row[col.replace("NAME", "COUNT")]) })))
+      .sort((a, b) => b.n - a.n)[0];
+    if (choice) thing(choice.name, choice.n);
+    const badge = (row.REWARD_BADGE ?? "").trim();
+    if (badge) paid.push({ kind: "badge", name: badge, amount: 1 });
+  };
+  for (const row of tableRows(taskText)) if ((row.ATTACH_SCRIPT ?? "").split(".").pop() === "reward") pays(row, "", whole(row.EXPERIENCE_AMOUNT));
+  const own = tableRows(listText)[0];
+  if (own) {
+    const level = whole(own.LEVEL);
+    const tier = whole(own.TIER);
+    let amount: number | undefined = whole(own.QUEST_REWARD_EXPERIENCE_AMOUNT);
+    if (own.QUEST_REWARD_EXPERIENCE_TYPE && level >= 1 && tier >= 0) {
+      amount = tier === 0 ? 0 : xp?.(level, Math.min(6, tier));
+      if (amount === undefined) unknown.push(`its experience is the game's table for level ${level}, tier ${tier}, which cannot be read`);
+    }
+    pays(own, "QUEST_REWARD_", amount);
+  }
+  return { paid, unknown };
+}
+
+/** The experience of the game's quest table at a level and a tier (1 to 6); undefined when that row is not there. */
+export function questXp(text: string, level: number, tier: number): number | undefined {
+  const row = tableRows(text).find((r) => Number(r.LEVEL) === level);
+  const n = Number(row?.[`TIER_${tier}_EXPERIENCE`]);
+  return row && Number.isFinite(n) ? n : undefined;
+}
+
 /** The string reference of a quest's journal title, such as `@quest/ground/speeder_quest:journal_entry_title`. */
 export function titleRef(listText: string): { file: string; key: string } | undefined {
   const m = /^@quest\/ground\/([a-z0-9_]+):([a-z0-9_]+)$/.exec(tableRows(listText)[0]?.JOURNAL_ENTRY_TITLE ?? "");
@@ -280,6 +345,26 @@ export function createQuestItems(d: QuestItemsDeps) {
   }
 
   return {
+    /**
+     * What a ground quest pays when it is completed and as its tasks run, read from its tables (#543). Undefined when the
+     * game has no such quest, or its tables cannot be read.
+     */
+    async payout(name: string, signal?: AbortSignal): Promise<{ paid: PaidLine[]; unknown: string[] } | undefined> {
+      if (!d.mainPath) return undefined;
+      const tasks = await read(d.mainPath(`${QUEST_TASK_DIR}/${name}.tab`), signal);
+      const list = await read(d.mainPath(`${QUEST_LIST_DIR}/${name}.tab`), signal);
+      if (tasks === undefined || list === undefined) return undefined;
+      // the experience table is read only for a quest that pays by its level and tier
+      let byTier = false;
+      const first = questPayout(tasks, list, () => {
+        byTier = true;
+        return undefined;
+      });
+      if (!byTier) return first;
+      const table = await read(d.mainPath(QUEST_XP_TABLE), signal);
+      return questPayout(tasks, list, (level, tier) => (table === undefined ? undefined : questXp(table, level, tier)));
+    },
+
     /** The answer of `catalog kind=quest_item query=<quest name or journal title>`. */
     async lines(query: string, signal?: AbortSignal): Promise<string> {
       if (!d.mainPath) return "(this server cannot read the game's quest tables)";

@@ -169,9 +169,12 @@ export const ROLES: readonly Role[] = [
     only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] } },
     limits: [
       within("What it does for whom is the server's Rules, checked on every call of a turn a player started: what a player may ask for themselves, what touches another player, and what touches everyone. A call the Rules refuse is answered with the rule, and nothing waits for approval."),
-      never("A request (a gift, a move, a heal, creatures spawned, a badge, a quest granted or cleared) is made only in a turn a player's tell started, or an answer or a decision that continues one: never in a turn the game started, never from outside a turn, and never with no character named."),
-      within("A scene or a prop beside a character is story work in a turn the game started; in a turn a player asked it is a request, held like spawn, whatever story it names. A story of the lore started with story action=start stages its own steps."),
-      within("A quest granted or completed, a badge or a collection slot given, and a quest written with a reward are gifts: where the Rules give nothing because it was asked, none is made in a player's turn."),
+      never("A request (a gift, a move, a heal, creatures spawned, a badge, a quest granted, cleared, advanced or abandoned) is made only in a turn a player's tell started, or an answer or a decision that continues one: never in a turn the game started, never from outside a turn, and never with no character named."),
+      within("A scene or a prop beside a character, and a story of the lore whose hunt spawns creatures anyone can fight, are story work in a turn the game started, for the story that woke it; in a turn a player asked they are a request, held like spawn, whatever story they name."),
+      within("A story started, restaged or closed, and an actor directed, are held by the character they are for, as this server reads it from the story's plan, its run or the actor's scene: another player is another player."),
+      never("No reaction that attacks whoever comes near: it would fight any player who walks by."),
+      within("A quest granted or completed, a badge or a collection slot given, a quest advanced, and a quest or a story written with a reward are gifts: where the Rules give nothing because it was asked, none is made in a player's turn."),
+      within("What a quest of the game pays is read from its tables and counted; a collection's own reward, which no table says, waits for a person. A quest written also counts the experience the game pays for completing it, the quests that follow it included."),
       within("A player is moved, healed, revived, cleared of buffs or given a waypoint. Creatures are spawned around a character."),
       never("A player is never killed, frozen, made invulnerable or stripped of skills."),
       never("No code in the game, no database, no console, no backup, no restart, no change to a character's variables."),
@@ -391,13 +394,19 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
   },
   // gcw_status reads who holds a war region from the game's own score, and changes nothing (#499)
   world: { arg: "action", values: { list: "read", gcw_status: "read", place: "world", remove: "world", sync: "world" }, absent: "read" },
-  // the game master's storytelling: a story of the lore started or restaged, a quest it writes, words, a window, an actor directed
+  // the game master's storytelling: a story of the lore started, restaged or closed, a quest it writes, words, a window, an
+  // actor directed. Each is held by who it is for as the service reads it (`callFacts` in gm.ts, #543): a story's
+  // character from its plan or its run, an actor's from its scene. A story that spawns a hunt anyone can fight is held as
+  // a scene is (`staged`), and one whose quests pay is a gift the game pays (`gives` "earned").
   story: {
     arg: "action",
-    // a rehearsal is a person's (started on a story's page) and steered for the one who asked: a request, as it was the Sandbox's
-    values: { open: "read", note: "read", read: "read", list: "read", brief: "read", close: "read", archive: "read", start: "story", restage: "story", rehearse: "request", rehearsal: "request" },
+    // a rehearsal is a person's (started on a story's page) and steered for the one who asked: a request, as it was the Sandbox's.
+    // close ends a story the server runs through its runner (its quest abandoned, what it placed taken out): a change
+    values: { open: "read", note: "read", read: "read", list: "read", brief: "read", close: "story", archive: "read", start: "story", restage: "story", rehearse: "request", rehearsal: "request" },
   },
-  chronicle: { arg: "action", values: { status: "read", create: "story", advance: "story", abandon: "story" } },
+  // a quest written is story work; one advanced (it may complete the last task, and the game pays) or abandoned by a
+  // direct call is a request for the character it names (#543)
+  chronicle: { arg: "action", values: { status: "read", create: "story", advance: "request", abandon: "request" } },
   // the countdown bar (#396) is shown to the one character it names, as a box or a comm call is: storytelling for them
   narrate: { arg: "how", values: { message: "story", box: "story", comm: "story", mail: "story", timer: "story", timer_close: "story" } },
   ask: { arg: "action", values: { open: "story", answer: "read", list: "read" }, absent: "story" },
@@ -451,8 +460,9 @@ export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   ticket: ["closed_as", "status"],
 };
 
-/** Does a chronicle's create promise a reward, its own or a quest's that follows it? */
-const promisesReward = (args: Record<string, unknown>): boolean => (Array.isArray(args.rewards) && args.rewards.length > 0) || (typeof args.then === "object" && args.then !== null);
+/** Does a chronicle's create promise a reward, its own (fixed, or one to choose, #402) or a quest's that follows it? */
+const promisesReward = (args: Record<string, unknown>): boolean =>
+  (Array.isArray(args.rewards) && args.rewards.length > 0) || (Array.isArray(args.choose) && args.choose.length > 0) || (typeof args.then === "object" && args.then !== null);
 
 /**
  * Every way an agent gives a character something by its own call (#323, #510): `true` for what is not earned (credits,
@@ -461,6 +471,8 @@ const promisesReward = (args: Record<string, unknown>): boolean => (Array.isArra
  */
 export function gives(tool: string, args: Record<string, unknown>): boolean | "earned" {
   if (tool === "grant") return true;
+  // a direct advance may complete the last task, and the game pays the quest's experience and its rewards (#543)
+  if (tool === "chronicle" && args.action === "advance") return true;
   if (tool === "quest") return args.action === "grant" ? "earned" : args.action === "complete" || args.action === "signal";
   if (tool === "badge") return args.action === "grant";
   if (tool === "collection") return args.action === "add";
@@ -519,7 +531,8 @@ export const BOOK: RoleBook = {
   modes: MODES,
   changes: changesSomething,
   // the news is words to players for the roles that write a headline, and a read for the rest (`more` below)
-  group: (tool, role) => (tool === "news" && role && !NEWS_WRITERS.includes(role.name) ? "reads" : TOOL_GROUP[tool]),
+  // a role that keeps a story's notebook but runs no story (the Writer, the narrator) closes only its own notes (#543)
+  group: (tool, role) => ((tool === "news" && role && !NEWS_WRITERS.includes(role.name)) || (tool === "story" && role?.only?.story && !role.only.story.values.includes("start")) ? "reads" : TOOL_GROUP[tool]),
   gives,
   classes: CLASSES,
   reading: (role, tool) => (role.reads === "data" && READING_TOOLS.includes(tool.name) ? dataOnly(tool) : tool),
@@ -535,6 +548,12 @@ export const BOOK: RoleBook = {
     // A rehearsal (#334) is started by a person (the web application, the Developer key) and steered by the Game master for the asker.
     if (tool === "story" && args.action === "rehearse" && role.name !== DEVELOPER.name) return "a rehearsal is started by a person, from a story's page of the web application: no agent starts one";
     if (tool === "story" && args.action === "rehearsal" && ![DEVELOPER.name, "gamemaster"].includes(role.name)) return "a rehearsal is steered by the person on its page, or in game by the Game master for the one who asked";
+    // A reaction that attacks whoever comes near fights any player who walks by, a protected character too, when no call
+    // of the service is made: who it touches cannot be held (#543). An actor attacks a named character (do=attack target),
+    // or answers whoever attacked it first (when=attacked, half, low), as the game's own creatures do.
+    if (tool === "actor" && args.do === "react" && args.when === "near" && args.then === "attack" && role.name !== DEVELOPER.name) {
+      return "a reaction that attacks whoever comes near fights any player who walks by, a protected character too, with no call this server could hold: start the fight with do=attack target=<the character it is for>, or load then=attack on when=attacked, half or low";
+    }
     if (tool === "news" && !NEWS_WRITERS.includes(role.name) && changesSomething(tool, args)) return "writing or removing a headline is not this role's: the game master does it, or a person on the News page";
     if (role.name === "support" && tool === "grant") {
       // What is left after `only`: one object. It has to be a quest item, and one of it.
@@ -555,8 +574,8 @@ export const BOOK: RoleBook = {
  * with this driver's own rules). `planned`: the call is the next call of a support ticket's
  * approved plan (or is being checked as a call of a plan that is being written).
  */
-export function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, turn?: string | TurnOf): Promise<string | undefined> {
-  return refusalIn(BOOK, role, tool, args, ctx, signal, planned, turn);
+export function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, turn?: string | TurnOf, person?: string): Promise<string | undefined> {
+  return refusalIn(BOOK, role, tool, args, ctx, signal, planned, turn, person);
 }
 
 /** The server as one role sees it: its tools, its limits, its prompt, and a first line saying what it is. */

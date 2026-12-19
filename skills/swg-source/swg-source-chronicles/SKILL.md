@@ -24,7 +24,7 @@ connected. Give `then` (a whole quest: title, text, by, tasks, its own rewards a
 starts when this one completes, up to five in a chain. Promise in a quest's text only what its
 rewards hold. An abandoned quest pays nothing and ends the chain. Keep rewards small: what a quest
 pays is held to the reward table for the character's level and to the day's budgets when you write
-it (every quest of a chain), and a quest above them is parked for a person before anything is
+it (every quest of a chain, with the experience the game itself pays for completing each), and a quest above them is parked for a person before anything is
 written (skill `swg-source-game-master`, "What you may give"). A quest with no credits is the
 common case in the game itself. With `story=<id>`, each task
 done, the payment and the next quest are logged in the story, so you can read later how far the
@@ -93,17 +93,21 @@ A travel task brings the player to the place. Watch for it:
 1. `chronicle action=status` shows which task each chronicle is on. Poll it while the player
    travels (every 20 to 30 seconds is enough).
 2. When the travel task is done, stage the scene there (`scene`).
-3. If the scene itself is the objective (a conversation, a choice), add a task for it that only
-   you can complete, and call `action=advance` when the scene resolves. A Message task right
+3. If the scene itself is the objective (a conversation, a choice), write the story of the lore
+   with a scene step: its runner completes the step when the scene resolves. A Message task right
    after it carries the outcome.
 
 ## Managing
 
 - `action=status`: the active chronicles and their current task.
-- `action=advance`: completes the current task. Use it for tasks your scene resolves, or to free a
-  player from a task that cannot be done. Say what you did.
-- `action=abandon`: removes a chronicle you wrote that went wrong. Never abandon a chronicle the
-  player made or received from another player: check the chronicler's name in `status`.
+- `action=advance`: completes the current task. It is a request, made only in a turn the player's
+  own tell started and held by what the server lets a player ask for themselves; it is a gift too,
+  since completing the quest pays its rewards and the game's own experience. Use it to free a player
+  from a task that cannot be done, when they ask. Say what you did. Advancing a quest this server did
+  not write waits for a person.
+- `action=abandon`: removes a chronicle you wrote that went wrong. A request, as `advance` is. Never
+  abandon a chronicle the player made or received from another player: check the chronicler's name
+  in `status`.
 
 ## Limits
 

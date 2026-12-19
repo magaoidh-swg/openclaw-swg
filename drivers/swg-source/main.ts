@@ -175,6 +175,9 @@ async function main(): Promise<void> {
     templateClass: (template, signal) => game?.gm.templateClass(template, signal) ?? Promise.resolve({ class: "unread", why: "the game is not configured" }),
     // who is on the team, for the Rules that decide by who a call touches (#510): the game's admin table, as inspect reads it
     team: teamCheck(async (player, signal) => (game ? parseStaffFlags(await game.gm.inspect({ player }, signal)).admin : undefined)),
+    // what a story, an actor or a quest acts on, stages and pays, and the story a game's turn was woken for (#543): from the service's own records
+    callFacts: (tool, args, signal) => game?.gm.callFacts(tool, args, signal),
+    turnStory: (turn, signal) => game?.gm.turnStory(turn, signal),
   });
   const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
@@ -268,7 +271,8 @@ async function main(): Promise<void> {
   // master (a scene, a quest, a find, a returning player) or the turn that opened a window; a person's
   // decision wakes the turn that asked for it. Only for a name answered here, while its agent is on.
   const wakes = createWakeIntake({
-    lookups: storeLookups(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)),
+    // the story an actor serves, read as its moment is queued (#543): the game master keeps whom actors were placed for
+    lookups: { ...storeLookups(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)), actor: async (oid) => game?.gm.actorStory(oid) },
     wake: (w) => desk.wake(w),
     log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
   });

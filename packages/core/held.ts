@@ -56,6 +56,7 @@ export const CORE_HELD: readonly Held[] = [
   { what: "Every change, for an agent set to \"every change waits\"", kind: "setting", tools: [], says: ["a person approves every change this role makes"] },
   { what: "A Developer key's change that names no character, while the ruleset lets it change test characters only", kind: "setting", tools: [], says: ["lets a Developer key change test characters only, and"] },
   { what: "Your own grant to a character who is not on the test list, while the ruleset holds a grant by hand", kind: "setting", tools: ["grant"], says: ["a grant by hand to"] },
+  { what: "A running story closed or restaged, or an actor directed, by a key that no turn binds: whom it acts on is the service's to read, and a person decides", kind: "setting", tools: ["story", "actor"], says: ["and it came from outside a turn of the game or of a player's tell"] },
 ];
 
 /** What the Approvals page is given: what waits, by kind, and examples of what does not. */

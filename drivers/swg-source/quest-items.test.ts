@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { answerQuestRead, FAKE_QUESTS, fakeQuestFiles } from "./quest-items.fixture.js";
-import { buildStf, createQuestItems, listItems, parseStf, QUEST_LIST_DIR, QUEST_TASK_DIR, taskItems, titlePattern } from "./quest-items.js";
+import { buildStf, createQuestItems, listItems, parseStf, QUEST_LIST_DIR, QUEST_TASK_DIR, QUEST_XP_TABLE, questPayout, questXp, taskItems, titlePattern } from "./quest-items.js";
 
 const at = (relative: string) => `/swg-main/${relative}`;
 const files = fakeQuestFiles();
@@ -94,6 +94,51 @@ describe("a quest's items, from its tables", () => {
   });
 
   it("keeps the made-up game's quests made up", () => {
-    expect(Object.keys(FAKE_QUESTS)).toEqual(["lost_datapad", "speeder_run"]);
+    expect(Object.keys(FAKE_QUESTS)).toEqual(["lost_datapad", "speeder_run", "bounty_board"]);
+  });
+});
+
+describe("what a quest pays, from its tables (#543)", () => {
+  const tab = (head: string[], rows: string[][]) => [head.join("\t"), head.map(() => "s").join("\t"), ...rows.map((r) => r.join("\t"))].join("\n");
+  const xp = (level: number, tier: number) => questXp(text(QUEST_XP_TABLE), level, tier);
+
+  it("counts a reward task as it runs and the quest's own row when it completes: credits, experience by level and tier, items, one exclusive choice", () => {
+    expect(questPayout(text(`${QUEST_TASK_DIR}/bounty_board.tab`), text(`${QUEST_LIST_DIR}/bounty_board.tab`), xp)).toEqual({
+      paid: [
+        { kind: "credits", amount: 250 },
+        { kind: "xp", name: "quest_combat", amount: 450 },
+        { kind: "credits", amount: 1000 },
+        { kind: "static_item", name: "weapon_pistol_01_01", amount: 1 },
+      ],
+      unknown: [],
+    });
+    // the loot a quest pays, and a reward task's item
+    expect(questPayout(text(`${QUEST_TASK_DIR}/lost_datapad.tab`), text(`${QUEST_LIST_DIR}/lost_datapad.tab`), xp).paid).toEqual([{ kind: "static_item", name: "item_reward_medal_01", amount: 1 }]);
+    expect(questPayout(text(`${QUEST_TASK_DIR}/speeder_run.tab`), text(`${QUEST_LIST_DIR}/speeder_run.tab`), xp).paid).toEqual([
+      { kind: "static_item", name: "item_deed_speeder_01", amount: 1 },
+      { kind: "static_item", name: "item_deed_speeder_01", amount: 1 },
+    ]);
+  });
+
+  it("says what it cannot read, and pays the row's own experience where the game does, none at tier 0, and none without a type", () => {
+    const tasks = tab(["ATTACH_SCRIPT"], [["quest.task.ground.comm_player"]]);
+    const list = (level: string, tier: string, type = "quest_combat") => tab(["LEVEL", "TIER", "QUEST_REWARD_EXPERIENCE_TYPE", "QUEST_REWARD_EXPERIENCE_AMOUNT", "QUEST_REWARD_REWARD_BADGE", "REWARD_BADGE"], [[level, tier, type, "75", "", "bdg_made_up"]]);
+    expect(questPayout(tasks, list("12", "4"), () => undefined)).toEqual({ paid: [{ kind: "badge", name: "bdg_made_up", amount: 1 }], unknown: ["its experience is the game's table for level 12, tier 4, which cannot be read"] });
+    expect(questPayout(tasks, list("0", "4"), xp).paid).toContainEqual({ kind: "xp", name: "quest_combat", amount: 75 });
+    expect(questPayout(tasks, list("12", "-1"), xp).paid).toContainEqual({ kind: "xp", name: "quest_combat", amount: 75 });
+    expect(questPayout(tasks, list("12", "0"), xp).paid.filter((p) => p.kind === "xp")).toEqual([]);
+    expect(questPayout(tasks, list("12", "9"), xp).paid).toContainEqual({ kind: "xp", name: "quest_combat", amount: 1200 });
+    expect(questPayout(tasks, list("12", "2", ""), xp).paid.filter((p) => p.kind === "xp")).toEqual([]);
+    expect(xp(13, 1)).toBeUndefined();
+  });
+
+  it("reads the experience table only for a quest that pays by its tier, and is undefined when the tables cannot be read", async () => {
+    const { q, sent } = reader();
+    expect((await q.payout("lost_datapad"))?.paid).toHaveLength(1);
+    expect(sent.some((cmd) => cmd.at(-1)?.endsWith(QUEST_XP_TABLE))).toBe(false);
+    expect((await q.payout("bounty_board"))?.paid).toContainEqual({ kind: "xp", name: "quest_combat", amount: 450 });
+    expect(sent.some((cmd) => cmd.at(-1)?.endsWith(QUEST_XP_TABLE))).toBe(true);
+    expect(await q.payout("no_such_quest")).toBeUndefined();
+    expect((await reader((cmd) => (cmd.at(-1) ?? "").endsWith(QUEST_XP_TABLE)).q.payout("bounty_board"))?.unknown).toEqual(["its experience is the game's table for level 12, tier 2, which cannot be read"]);
   });
 });

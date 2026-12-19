@@ -277,7 +277,10 @@ describe("inspect and quests", () => {
     const { server, calls } = await boot();
     await expect(server.gm.quest({ player: "tobin", action: "complete", name: "legacy_head_start" })).rejects.toThrow(/protected character/);
     expect(calls).toHaveLength(0);
-    const text = await server.gm.quest({ player: "kira", action: "complete", name: "legacy_head_start" });
+    // this game's quest tables cannot be read: what the quest pays is not known, and an agent's call waits for a person (#543)
+    await expect(server.gm.quest({ player: "kira", action: "complete", name: "legacy_head_start" })).rejects.toThrow(/pays what this server cannot read: the game's tables of quest\/legacy_head_start cannot be read/);
+    expect(calls).toHaveLength(0);
+    const text = await asPerson("operator", () => server.gm.quest({ player: "kira", action: "complete", name: "legacy_head_start" }));
     expect(calls[0]).toMatchObject({ method: "quest", params: { player: "kira", action: "complete", name: "legacy_head_start" } });
     expect(text).toContain("journalled (not undoable)");
     expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
@@ -298,14 +301,16 @@ describe("inspect and quests", () => {
     await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "a b;c" })).rejects.toThrow(/needs signal_name/);
     await expect(server.gm.quest({ player: "kira", action: "signal", signal_name: "cb_pointer_sinis" })).rejects.toThrow(/needs name/);
     await expect(server.gm.quest({ player: "tobin", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).rejects.toThrow(/protected character/);
+    // this made-up game has no tables for the quest: what its signal may pay cannot be read, so a person decides (#543)
+    await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).rejects.toThrow(/pays what this server cannot read: the game's tables of quest\/corellia_cb_1_pointer cannot be read/);
     expect(quests()).toHaveLength(0);
-    const text = await server.gm.quest({ player: "kira", action: "signal", name: "quest/corellia_cb_1_pointer", signal_name: " cb_pointer_sinis " });
+    const text = await asPerson("operator", () => server.gm.quest({ player: "kira", action: "signal", name: "quest/corellia_cb_1_pointer", signal_name: " cb_pointer_sinis " }));
     expect(quests()[0]).toMatchObject({ method: "quest", params: { player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal: "cb_pointer_sinis" } });
     expect(text).toContain(result.detail);
     expect(text).toContain("journalled (not undoable)");
     expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
     result = { ok: false, detail: refusal };
-    expect(await server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).toContain(refusal);
+    expect(await asPerson("operator", () => server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" }))).toContain(refusal);
     expect(server.gm.journalEntries().at(-1)).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: false });
   });
 
@@ -341,7 +346,9 @@ describe("faction, badges, collections, object variables, lots, broadcast", () =
     await server.gm.faction({ player: "kira", action: "set", faction: "Rebel", status: "declared" });
     await server.gm.faction({ player: "kira", action: "standing", faction: "Imperial", value: -200 });
     await server.gm.badge({ player: "kira", action: "grant", name: "exp_tat_bens_hut" });
-    await server.gm.collection({ player: "kira", action: "add", name: "col_red_enzyme" });
+    // a collection's own reward is paid by its script and no table says it (#543): only a person's call goes on
+    await expect(server.gm.collection({ player: "kira", action: "add", name: "col_red_enzyme" })).rejects.toThrow(/pays what this server cannot read: a slot that completes its collection pays the collection's own reward/);
+    await asPerson("operator", () => server.gm.collection({ player: "kira", action: "add", name: "col_red_enzyme" }));
     await server.gm.objvar({ player: "kira", action: "set", name: "event.intro_seen", type: "int", value: 1 });
     await server.gm.lots({ player: "kira", delta: -2 });
     expect(calls.map((c) => c.params)).toMatchObject([
