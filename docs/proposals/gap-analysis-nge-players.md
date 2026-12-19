@@ -754,7 +754,8 @@ into their story** (`storyteller_commands.java:167` `makeStoryAssistant`;
 `systems/storyteller/invitation_terminal.java:44`); a player in a story is marked
 (`utils.setScriptVar(player, "storytellerid", …)`, `storyteller.java:1162`) and is shown that
 storyteller's effects in the area (`showStorytellerEffectsInAreaToPlayer`, `:1164`). A script
-variable: gone at logout. Storyteller NPCs give no kill credit (game-systems.md, section 9).
+variable: gone at logout. Targets tagged with `storytellerid` are skipped by the quest kill-credit path
+(`script/library/xp.java:738–741,835–842`).
 
 **The product today.** Nothing. `world`, `prop` and `scene` place ordinary objects and creatures.
 

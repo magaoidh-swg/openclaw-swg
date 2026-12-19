@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Storyteller and dungeon sequencer studies** (#399, #401). Documents the scenery template checks, player-owned token rules, immediate effects, and why scene waves use cast and beats. The game map identifies the separate dungeon, cutscene and quest wave systems.
+
 - A story id is 3 to 60 characters, the length the game's bridge accepts for one (`doWake`). The store, the wake reader, feedback and the stories API all use that length. No store migration (#533).
 - **Instructions: early development, one user, no backwards compatibility, and the scale to design for** (#534). Documents only; no code and no store migration. AGENTS.md has a section "Where the product stands": nobody but the owner uses the application, the game's database and the game master's store may be reset, the risk is low, anything changed is built with no backwards compatibility, and the scale is about 500 players online and 1,000 to 1,300 logins a day. The rules that asked for an upgrade path that keeps what a running server saved are rewritten: a change that makes stored rows or a setting invalid says so in one line in its changelog entry, and the upgrade step is a reset of the store or a migration that drops what no longer fits. The skills `gm-workflow`, `gm-store`, `gm-web-page`, `gm-in-game-test` and `swg-source-bridge` follow; a backup is not asked for before a deploy or a restart (the game is still restarted only with nobody online). The principles of AGENTS.md section 2, the public-repository rule and the handling of keys do not change.
 
