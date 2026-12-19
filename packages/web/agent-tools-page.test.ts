@@ -9,7 +9,7 @@ import { BOOK } from "../../drivers/swg-source/roles.ts";
 const TOOLS = [...new Set(narrowed(BOOK).flatMap((r) => r.tools as readonly string[]))].map((name) => ({ name, label: name === "grant" ? "Give" : undefined, description: `What ${name} does.` })).map((t) => ({ name: t.name, description: t.description, ...(t.label ? { label: t.label } : {}) }));
 const SAVED = { "agent.tools.off.support": { value: '["grant","logs"]', by: "operator", updated: "2026-12-18T10:00:00.000Z" } };
 /** What the page is sent: the service's view, with what the data API adds. */
-const view = (ruleset: "custom" | "relaxed" = "custom"): AgentToolsView => ({ actions: true, open: false, access: "password", ...webAgentTools(BOOK, SAVED, { ruleset }, TOOLS) });
+const view = (ruleset: "custom" | "testing" = "custom"): AgentToolsView => ({ actions: true, open: false, access: "password", ...webAgentTools(BOOK, SAVED, { ruleset }, TOOLS) });
 const agent = (v: AgentToolsView, mode: string) => v.agents.find((a) => a.mode === mode)!;
 
 describe("the Rules page's rules for an agent's tools", () => {
@@ -82,7 +82,7 @@ describe("the Rules page's rules for an agent's tools", () => {
     expect(changedLine(agent(view(), "support"), when)).toBe("Changed by operator on 2026-12-18.");
     expect(changedLine(agent(view(), "gamemaster"), when)).toBeUndefined();
     expect(keptLine(view())).toBeUndefined();
-    expect(keptLine(view("relaxed"))).toBe("Relaxed gives every agent all the tools of its role: 2 tools that were switched off under Custom are on again. The choice is kept, and holds again when Custom is chosen.");
+    expect(keptLine(view("testing"))).toBe("Testing gives every agent all the tools of its role: 2 tools that were switched off under Custom are on again. The choice is kept, and holds again when Custom is chosen.");
     expect(keptLine({ held: false, kept: 1, profile: "Official" })).toBe("Official gives every agent all the tools of its role: 1 tool that was switched off under Custom is on again. The choice is kept, and holds again when Custom is chosen.");
     expect(keptLine({ held: false, kept: 0, profile: "Official" })).toBeUndefined();
   });

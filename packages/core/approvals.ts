@@ -79,6 +79,11 @@ export interface Caller {
   asker?: string;
   /** The turn this call is made in. */
   turn?: number;
+  /**
+   * That turn was started by the asker's own tell, or continues one (#510): the asker asked. Only the service sets it;
+   * a turn the game or the clock started has an asker who asked for nothing.
+   */
+  asked?: boolean;
 }
 
 const current = new AsyncLocalStorage<Caller | "service">();
@@ -147,6 +152,20 @@ export function needsPerson(reason: string): void {
     return;
   }
   throw new NeedsApproval(reason);
+}
+
+/**
+ * Is the running call a character's request for itself (#511): made in a turn that character's own tell started (or an
+ * answer that continues one), on that character? The guard of protected characters asks it. A protected character is
+ * guarded against others, another player's request or an agent acting with nobody asking; what it asks for itself is
+ * held by the ruleset's switch "What a player may ask for themselves", as anyone's is, before the tool runs
+ * (packages/core/roles.ts). Who asked is the service's to say, from the game's own record of the tell
+ * (packages/core/turns.ts), never from the text of a call.
+ */
+export function ownRequest(player: string): boolean {
+  const c = current.getStore();
+  if (c === undefined || c === "service" || c.asked !== true || c.asker === undefined) return false;
+  return c.asker.trim().toLowerCase() === player.trim().toLowerCase();
 }
 
 /** A problem a person or an agent can fix: no such approval, already decided. */

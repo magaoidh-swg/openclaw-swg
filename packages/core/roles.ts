@@ -649,18 +649,28 @@ function askerOnTeam(ctx: RoleContext, of: TurnOf, signal?: AbortSignal): Promis
   return of.team ? Promise.resolve(true) : Promise.resolve(ctx.team?.(of.asker, signal)).catch(() => undefined);
 }
 
-/** What the ruleset allows for the asker of a Game master turn. Other limits still apply. */
+/**
+ * What the ruleset allows for the asker of a Game master turn, by who a request affects (#511): the asker, another player,
+ * everyone; read with the same switches and the same "on the team" as `touchRefusal`, which holds them on every call.
+ * Other limits still apply. A role that acts on the asker alone (Core3's Game master) never touches another player.
+ */
 async function turnLimitsText(role: Role, ctx: RoleContext, turn?: TurnOf): Promise<string | undefined> {
   if (!turn || (role.name !== "gamemaster" && !role.forStaff) || !ctx.rules) return undefined;
   if (!turn.asked) return "This turn was started by the game. It cannot do requests for the player.";
   const rules = await ctx.rules();
-  const self = rules.switches.forSelf;
-  const mayRequest = self === "everyone" || (self === "team" && await askerOnTeam(ctx, turn) === true);
-  const request = mayRequest ? "requests for the asker are allowed" : "requests for the asker are refused (including spawn)";
+  let team: boolean | undefined;
+  const may = async (id: "forSelf" | "forOthers" | "forWorld"): Promise<boolean> => {
+    const v = rules.switches[id];
+    if (v === "team") team ??= (await askerOnTeam(ctx, turn)) === true;
+    return v === "everyone" || (v === "team" && team === true);
+  };
+  const self = (await may("forSelf")) ? "requests for the asker are allowed" : "requests for the asker are refused (including spawn)";
+  const others = role.acts !== "asker" && (await may("forOthers")) ? "requests that touch another player are allowed (a protected character waits for a person)" : "requests that touch another player are refused";
+  const world = role.forStaff ? "" : (await may("forWorld")) ? "; changes for everyone are allowed" : "; changes for everyone (an arc, a world change, a headline) are refused";
   const gift = rules.switches.askedGifts === "never"
     ? role.forStaff ? "gifts are refused" : "gifts and rewards attached to written quests are refused"
     : role.forStaff ? "gifts may be given within your other limits" : "written quests may include rewards within your other limits";
-  return `In this turn under ${rulesetNamed(rules)}, ${request}. Under its reward rule, ${gift}.`;
+  return `In this turn under ${rulesetNamed(rules)}, ${self}; ${others}${world}. Under its reward rule, ${gift}.`;
 }
 
 /**

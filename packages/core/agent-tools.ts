@@ -90,7 +90,7 @@ export function toolsOff(role: Pick<Role, "tools" | "changes" | "free">, listed:
 
 /**
  * The tool names a mode's row holds off now, read from the store's setting rows: its row under the Custom profile,
- * and nothing under any other. The rows are kept under Official, Relaxed and Developer, where every agent has its
+ * and nothing under any other. The rows are kept under Official, Personal and Testing, where every agent has its
  * role's whole list, so that going back to Custom restores the choice.
  */
 export function namesHeld(saved: Readonly<Record<string, SettingRow>>, config: RulesetConfig, mode: string): string[] {

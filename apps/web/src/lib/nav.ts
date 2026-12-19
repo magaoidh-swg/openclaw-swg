@@ -73,7 +73,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     items: [
       { to: "/agents", needs: "agents", label: "In-game agents", about: "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons." },
       { to: "/agents/external", needs: "agents", label: "External agents", about: "The agents that work outside the game, a tab each: the Writer in the Studio. Coding agents and test runners connect with a key on Connect a coding agent." },
-      { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows, for everyone: a profile (Official, Relaxed, Developer or Custom), each switch, and the test list." },
+      { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows, for everyone: a profile by the kind of server (Official, Personal, Testing or Custom), each switch, and the test list." },
     ],
   },
   {
@@ -132,6 +132,6 @@ export function aboutFor(item: NavItem, there: (needs: Feature | undefined) => b
   }
   if (tester !== false) return item.about;
   if (item.to === "/connect") return "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Developer key opens everything. Every tool is listed under it.";
-  if (item.to === "/rules") return "What this server allows, for everyone: a profile (Official, Relaxed, Developer or Custom) and each switch.";
+  if (item.to === "/rules") return "What this server allows, for everyone: a profile by the kind of server (Official, Personal, Testing or Custom) and each switch.";
   return item.about;
 }

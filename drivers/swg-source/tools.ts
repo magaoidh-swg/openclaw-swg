@@ -587,8 +587,8 @@ const ON_MAP = {
 
 function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
   const protectedNote = settings.protectedCharacters.length
-    ? `A change to a protected character (${settings.protectedCharacters.join(", ")}) waits for a person's approval: ${PARKED}.`
-    : `A change to a character in config protectedCharacters waits for a person's approval: ${PARKED}.`;
+    ? `A protected character's own request follows the rule for what a player may ask for themselves. Other changes to protected characters (${settings.protectedCharacters.join(", ")}) are held for approval: ${PARKED}.`
+    : `A change to a character in config protectedCharacters waits for a person's approval, but for what it asked for itself in game: ${PARKED}.`;
   const waitS = Math.round(settings.resultWaitMs / 1000);
   return [
     tool(

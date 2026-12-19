@@ -12,7 +12,8 @@ import { MCP_PATH, offeredNow, runTool, serveHttp, type McpOptions } from "./mcp
 import { withModeApprovals } from "./mode-approvals.ts";
 import { roleContext } from "./modes.ts";
 import { roleView, type Role, type RoleBook } from "./roles.ts";
-import { AS_BEFORE, OFFICIAL } from "./ruleset.ts";
+import { OFFICIAL } from "./ruleset.ts";
+import { CUSTOM_BASE } from "./ruleset.fixture.ts";
 import { sharedStore } from "./store.ts";
 import { textResult, type ToolDefinition } from "./tool.ts";
 
@@ -50,7 +51,7 @@ afterEach(async () => {
 
 /** A server with a store of its own, under Custom with every switch as before rulesets unless `more` says otherwise. */
 async function server(more: Record<string, unknown> = {}) {
-  const settings = { approvalPolicy: {}, approvalHours: {}, testCharacters: [], protectedCharacters: [], ruleset: "custom" as const, rules: AS_BEFORE, ...more };
+  const settings = { approvalPolicy: {}, approvalHours: {}, testCharacters: [], protectedCharacters: [], ruleset: "custom" as const, rules: CUSTOM_BASE, ...more };
   const store = await sharedStore({}, settings);
   closers.push(() => store.close());
   const base: McpOptions = { name: "made-up", version: "0.0.0", instructions: "The rules of the game.", role: "developer", tools: TOOLS };
@@ -86,7 +87,7 @@ describe("the rules of an agent's tools", () => {
     const saved = { [toolsOffKey("support")]: { value: '["grant"]', by: "operator", updated: "2026-12-18T10:00:00.000Z" } };
     expect(namesHeld(saved, { ruleset: "custom" }, "support")).toEqual(["grant"]);
     expect(namesHeld(saved, { ruleset: "custom" }, "gamemaster")).toEqual([]);
-    for (const ruleset of ["official", "relaxed", "developer"] as const) expect(namesHeld(saved, { ruleset }, "support")).toEqual([]);
+    for (const ruleset of ["official", "personal", "testing"] as const) expect(namesHeld(saved, { ruleset }, "support")).toEqual([]);
     // no profile chosen anywhere is Official
     expect(namesHeld(saved, {}, "support")).toEqual([]);
     // a person's saved profile stands over the configuration's
@@ -212,7 +213,7 @@ describe("a tool that is switched off, in the service", () => {
   });
 
   it("is held under Custom only: under any other profile the row is kept and not read", async () => {
-    const { call, off, store, view } = await server({ ruleset: "relaxed", rules: undefined });
+    const { call, off, store, view } = await server({ ruleset: "testing", rules: undefined });
     await off("gamemaster", ["scene"]);
     expect((await offeredNow(view(GAMEMASTER))).tools.map((t) => t.name)).toContain("scene");
     expect((await call(GAMEMASTER, "scene")).text).toBe("scene ran");

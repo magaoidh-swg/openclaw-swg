@@ -1260,29 +1260,6 @@ function rulesetUpgrade(now: string): string {
   return `insert into setting (k, v, saved_by, updated) select r.column1, r.column2, 'upgrade', ${now} from (values ${rows.map(([k, v]) => `('${k}', '${v}')`).join(", ")}) as r where ${used} on conflict (k) do nothing`;
 }
 
-/** Migration 43 (#426): a saved `relaxed` written out as Custom, every switch as Relaxed set it then. Values are literal: never imported. */
-function relaxedUpgrade(now: string): string[] {
-  const rows = [
-    ["ruleset.sandbox", "everyone"],
-    ["ruleset.askedGifts", "yes"],
-    ["ruleset.byHand", "free"],
-    ["ruleset.adminLevel", "yes"],
-    ["ruleset.agentGives", "anything"],
-    ["ruleset.caps", "held"],
-    ["ruleset.code", "on"],
-    ["ruleset.rehearsals", "on"],
-    ["ruleset.testList", "free"],
-  ];
-  const chosen = `from setting s where s.k = 'ruleset' and s.v = 'relaxed'`;
-  return [
-    // a switch row left from an earlier Custom is not this server's choice any more: Relaxed set every switch
-    `delete from setting where k like 'ruleset.%' and exists (select 1 ${chosen})`,
-    `insert into setting (k, v, saved_by, updated) select 'ruleset.was', 'relaxed', 'upgrade', ${now} ${chosen}`,
-    ...rows.map(([k, v]) => `insert into setting (k, v, saved_by, updated) select '${k}', '${v}', s.saved_by, s.updated ${chosen}`),
-    `update setting set v = 'custom' where k = 'ruleset' and v = 'relaxed'`,
-  ];
-}
-
 const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string[] }> = [
   {
     id: 1,
@@ -1922,18 +1899,9 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `update ticket set state = 'closed', updated = to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') where closed_as is not null and state <> 'closed'`,
     ],
   },
-  // 43: the profile named Relaxed is narrower (issue #426), and Developer, which sets every switch to its loosest, also
-  // lifts the reward caps and the budgets. No profile of today sets what Relaxed set, so a server whose saved ruleset is
-  // `relaxed` gets Custom with every switch written out as Relaxed set it, and the caps held as they always were: its
-  // upgrade makes nothing wider and nothing narrower. Each row keeps who chose Relaxed and when. A row `ruleset.was`
-  // saved by `upgrade` says so, until a person chooses a profile. A store with another ruleset, or none, is not touched.
-  // It may arrive after 44: each missing number is applied. Rows of the table of 13.
-  {
-    id: 43,
-    sqlite: relaxedUpgrade(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`),
-    postgres: relaxedUpgrade(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`),
-  },
-  // 44 (43 is held by issue #426): what a turn was given for itself (issue #436), its own part of the prompt as it was
+  // 43: the old profile rewrite is retired (#511). Keep its migration number and leave the settings as stored.
+  { id: 43, sqlite: [], postgres: [] },
+  // 44: what a turn was given for itself (issue #436), its own part of the prompt as it was
   // claimed: who asked, where they stood, its limits, the open tickets, the notes. Cut to TURN_GIVEN_MAX, read one turn at
   // a time and never in a list, deleted with the turn. A turn claimed before it has none.
   {

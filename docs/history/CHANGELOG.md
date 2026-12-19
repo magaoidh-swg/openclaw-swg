@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Rule profiles by the kind of server (#511)
+
+No store migration. No backwards compatibility: a store or a configuration that names Relaxed or Developer reads
+as Official until a person chooses a profile on the Rules page (the service says so in its log at the start); the
+store may be reset instead.
+
+- **Four profiles, each decided by who a call affects.** Official: what a character has comes from playing, and a
+  change for everyone is the team's. Personal (one to five friends, no rules): the Game master does what anyone
+  asks, for themselves, another player or everyone, with no reward caps or budgets. Testing: every player may ask
+  for themselves with no caps, and a request that touches another player or everyone is the team's alone. Custom:
+  each switch chosen. Relaxed and Developer are gone.
+- **A protected character is guarded against others.** A change to it that another player asked for, or that an
+  agent made with nobody asking, waits for a person under every profile; what it asks for itself in its own turn
+  is decided by "What a player may ask for themselves", as anyone's is. On a personal server the admin player
+  plays the stories and receives the quests. The asker comes from the game's tell, held by the service for the
+  turn, on both drivers.
+- **The character builder.** Each card of the Rules page says which game it fits, and Home says when the game's
+  character builder fits this server's rules (every player may ask for themselves, gifts given when asked).
+- **The turn's limits line** names each part of who is affected: requests for the asker, requests that touch
+  another player, and changes for everyone, each allowed or refused under the server's profile.
+
 ## Server 0.58.0
 
 **One Game master by `/tell gm`, and the service decides by what a call does and who it touches.** The Sandbox

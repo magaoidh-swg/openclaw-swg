@@ -532,7 +532,7 @@ To switch it on, with nothing read twice (the inbox is one queue: nothing else m
 3. This service: `tellIntake` `on`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.
 4. Agents page, the Game master's tab (the mode `staff`, called the Sandbox until #510): the agent's name, access staff (the admin level the
    game's `MinAdminLevel` lets through, or higher). The Game master switched on, and Rules letting the
-   team ask for themselves ("What a player may ask for themselves": the team, under Relaxed).
+   team ask for themselves ("What a player may ask for themselves": everyone under Personal and Testing, or the team under Custom).
 5. Turns page: a staff member's next tell shows a turn.
 
 **A warp to another planet** is `player action=warp planet=<planet>` (the fork's `GameMaster:_move`
