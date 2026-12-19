@@ -852,6 +852,13 @@ sequenceDiagram
 
 ### A reward with a choice
 
+Perform objectives use the game's Chronicle relics, cell, duration, journal and XP weight.
+A Chronicle or chain with Perform requires an advertised
+[`chroniclePerform=1` capability](gm-bridge-protocol.md#chronicle-chronicles-quests)
+before the service starts a draft. The game checks the player's current performance and timer.
+Stock Retrieve has no completion handler. Use a find task paired with a prop for recovery
+objectives.
+
 A chronicle (and a playable story's quest, or a branch with steps, which is written as one) may
 offer `choose`: 2 to 8 rewards, each with the label the player picks it by. The game's own quest
 reward window cannot show them: it opens only for a ground quest of the game's quest tables

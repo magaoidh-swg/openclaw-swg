@@ -78,6 +78,7 @@ export function fakeQuestFiles(quests: Record<string, FakeQuest> = FAKE_QUESTS):
     { slotName: "relic_comm_trandoshan_male", category2: "relic_data:1:0:0:0" },
     { collectionName: "saga_relic_goto_location", slotName: "relic_goto_global_generic", category2: "relic_data:10:0:0:0" },
     { slotName: "relic_goto_tatooine_jabba", category2: "relic_data:1:0:0:0" },
+    { collectionName: "saga_relic_perform", slotName: "relic_perform_eisley_cantina", category2: "quest_data:5:0:0:0" },
   ]));
   return files;
 }

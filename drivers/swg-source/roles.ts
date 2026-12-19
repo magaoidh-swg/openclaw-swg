@@ -452,6 +452,8 @@ export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   lore: ["kind", "planet"],
   guide: ["topic"],
   grant: ["kind"],
+  // A task's performance type leaves chronicle create in the story class.
+  chronicle: ["what"],
   quest: ["state"],
   faction: ["faction", "status"],
   player: ["planet", "color"],

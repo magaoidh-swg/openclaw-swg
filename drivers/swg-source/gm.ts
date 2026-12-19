@@ -1262,6 +1262,17 @@ export function createGm(d: GmDeps) {
         title: oneLine(t.title, `${n} title`, 60),
         text: block(t.text, `${n} text`, 300),
       };
+      if (relic === "saga_test_retrieve_item_01") {
+        throw new Refusal(`${n}: the game never completes a retrieve relic. Use find=true without a relic and place the object with prop.`);
+      }
+      if (relic.startsWith("relic_perform_")) {
+        out.what = wholeIn(t.what, `${n} what (performance type)`, 0, 3, 0);
+        if (relic === "relic_perform_darklighter_estate" && ![t.planet, t.x, t.z, t.place].every((v) => v !== undefined && v !== null)) {
+          throw new Refusal(`${n}: this perform relic has no waypoint. Give planet, x, z and place.`);
+        }
+      } else if (t.what !== undefined) {
+        throw new Refusal(`${n} what: only a perform relic takes a performance type`);
+      }
       if (t.count !== undefined && t.count !== null) out.count = wholeIn(t.count, `${n} count`, 1, 50);
       if (t.message !== undefined && t.message !== null) out.message = block(t.message, `${n} message`, 500);
       if (t.drop !== undefined && t.drop !== null) out.drop = wholeIn(t.drop, `${n} drop (percent)`, 1, 100);
@@ -4473,6 +4484,13 @@ export function createGm(d: GmDeps) {
       // game pays its own quest experience for each one completed too, whatever its rewards say (#543): counted beside.
       const chain: ChronicleSpec[] = [];
       for (let q: ChronicleSpec | undefined = spec; q; q = q.then) chain.push(q);
+      if (chain.some((q) => q.tasks.some((task) => task.what !== undefined))) {
+        const info = await verbs.bridgeInfo(signal);
+        if (!info?.chroniclePerform || !hasVerb(info, "chronicle")) {
+          const installed = info ? `the game runs ${bridgeName(info)}` : "the installed bridge could not be read";
+          throw new Refusal(`a perform relic needs a game bridge that reports chroniclePerform=1 (${installed}). No quest was written.`, 4);
+        }
+      }
       // `charged`: the arc a story the runner started for an arc's offer counts against (#500), never a call's argument
       const budgetArc = forArc ?? charged;
       const bounds = await chronicleBounds(player, chain.map((q) => q.tasks), signal);
