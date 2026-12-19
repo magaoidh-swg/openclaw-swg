@@ -115,7 +115,8 @@
         "open_page",
         "set_fields",
         "set_filter"
-      ]
+      ],
+      "holds": "news"
     },
     "/resources": {
       "name": "Resources",
@@ -190,7 +191,8 @@
         "set_rewards",
         "set_story",
         "suggest_field"
-      ]
+      ],
+      "holds": "lore"
     },
     "/lore/:id": {
       "name": "Server lore",
@@ -212,7 +214,8 @@
         "set_rewards",
         "set_story",
         "suggest_field"
-      ]
+      ],
+      "holds": "lore"
     },
     "/roadmap": {
       "name": "Roadmap",
@@ -382,7 +385,7 @@
         "set_filter"
       ],
       "forms": {
-        "settings": "The Settings page's form. How the arcs on the roadmap are run on this server (on a server with arcs): whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). And the model of each job (<job>_provider, <job>_model, <job>_effort): a model or an effort changes what the server pays, so every value you give is shown to the person as a proposal beside the saved one, and only a hosted provider whose key is set is proposed, never a model on the person's own machine. Nothing is saved by you: the person presses Use, then the job's Save"
+        "settings": "The Settings page's form. How the arcs on the roadmap are run on this server (on a server with arcs): whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). And the model of each job (<job>_provider, <job>_model, <job>_effort): a model or an effort changes what the server pays, so what you give for one job is ONE proposal shown to the person beside the saved values, used whole or not at all, and checked again when they use it. The job's provider, proposed or the one it has, must be a hosted provider whose key is set and that is reached at its standard endpoint, never a model on the person's own machine; a new provider comes with its model. Nothing is saved by you: the person presses Use, then the job's Save"
       }
     },
     "/connect": {

@@ -38,6 +38,8 @@ export interface PageDeclaration {
    * it is for, in words. The Studio tells the Writer these words, never what a browser says a form is.
    */
   forms?: Readonly<Record<string, string>>;
+  /** The page holds a lore entry's form (of any kind of lore) or a headline's: the Studio takes no other form from it. */
+  holds?: "lore" | "news";
   /** The page can show a key or a password: its lists tell their counts and nothing else. */
   secrets?: true;
 }
@@ -64,15 +66,15 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/stories": { shows: ["list"] },
   "/stories/:id": { of: "/stories", shows: ["list"], entry: "story" },
   "/world": { shows: ["list"] },
-  "/news": { shows: ["list", "form"], tools: ["set_fields"] },
+  "/news": { shows: ["list", "form"], tools: ["set_fields"], holds: "news" },
   "/resources": { shows: ["list"] },
   "/characters": { shows: ["list"] },
   "/characters/:name": { of: "/characters", shows: ["list"], entry: "character" },
   "/author": { shows: [] },
   "/author/:conversation": { of: "/author", shows: [] },
   "/lore": { shows: ["list"] },
-  "/lore/new": { of: "/lore", shows: ["form"], entry: "lore entry", fresh: true, tools: LORE_TOOLS },
-  "/lore/:id": { of: "/lore", shows: ["list", "form"], entry: "lore entry", tools: LORE_TOOLS },
+  "/lore/new": { of: "/lore", shows: ["form"], entry: "lore entry", fresh: true, tools: LORE_TOOLS, holds: "lore" },
+  "/lore/:id": { of: "/lore", shows: ["list", "form"], entry: "lore entry", tools: LORE_TOOLS, holds: "lore" },
   "/roadmap": { shows: ["list"] },
   // one arc's dates, open beside the roadmap and not in a dialog, so the Writer's panel stays usable (#481 review)
   "/roadmap/:id": { of: "/roadmap", shows: ["list", "form"], entry: "arc", tools: [FILL], forms: { arc_dates: "The dates of one arc on the roadmap: not before, start by and end by. Every date you give is shown to the person as a proposal beside the saved one: nothing changes in the form until they press Use, and nothing is saved by you: the person presses Save" } },
@@ -88,7 +90,7 @@ export const PAGES: Readonly<Record<string, PageDeclaration>> = {
   "/usage": { shows: ["list"] },
   "/events": { shows: ["list"] },
   "/audit": { shows: ["list"], secrets: true },
-  "/settings": { shows: ["list", "form"], secrets: true, tools: [FILL], forms: { settings: "The Settings page's form. How the arcs on the roadmap are run on this server (on a server with arcs): whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). And the model of each job (<job>_provider, <job>_model, <job>_effort): a model or an effort changes what the server pays, so every value you give is shown to the person as a proposal beside the saved one, and only a hosted provider whose key is set is proposed, never a model on the person's own machine. Nothing is saved by you: the person presses Use, then the job's Save" } },
+  "/settings": { shows: ["list", "form"], secrets: true, tools: [FILL], forms: { settings: "The Settings page's form. How the arcs on the roadmap are run on this server (on a server with arcs): whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). And the model of each job (<job>_provider, <job>_model, <job>_effort): a model or an effort changes what the server pays, so what you give for one job is ONE proposal shown to the person beside the saved values, used whole or not at all, and checked again when they use it. The job's provider, proposed or the one it has, must be a hosted provider whose key is set and that is reached at its standard endpoint, never a model on the person's own machine; a new provider comes with its model. Nothing is saved by you: the person presses Use, then the job's Save" } },
   "/connect": { shows: ["list"], secrets: true },
   "/words": { shows: ["list"] },
   "/tools": { own: { label: "Tools", group: "Setup", about: "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call." }, shows: ["list"] },
@@ -196,6 +198,8 @@ export interface PageInfo {
   tools: string[];
   /** Its plain forms, by kind: what each is for (PageDeclaration.forms). */
   forms?: Record<string, string>;
+  /** It holds a lore entry's form or a headline's (PageDeclaration.holds). The Studio takes no form of another kind from it. */
+  holds?: "lore" | "news";
 }
 
 /** Every page by its route, as the Studio knows it (`bun run gen` writes apps/studio/src/studio/pages.json). */
@@ -213,7 +217,7 @@ export function registry(): Record<string, PageInfo> {
     Object.entries(PAGES).map(([route, page]) => {
       const own = words(route);
       if (!own) throw new Error(`${route}: not in the menu, and declares no words of its own`);
-      return [route, { name: own.label, group: own.group, about: own.about, ...(page.entry ? { entry: page.entry } : {}), ...(page.fresh ? { fresh: true as const } : {}), tools: toolsOf(route), ...(page.forms ? { forms: { ...page.forms } } : {}) }];
+      return [route, { name: own.label, group: own.group, about: own.about, ...(page.entry ? { entry: page.entry } : {}), ...(page.fresh ? { fresh: true as const } : {}), tools: toolsOf(route), ...(page.forms ? { forms: { ...page.forms } } : {}), ...(page.holds ? { holds: page.holds } : {}) }];
     }),
   );
 }

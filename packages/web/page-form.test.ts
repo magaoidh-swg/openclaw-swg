@@ -5,13 +5,15 @@
 // The forms are the pages' own declarations (lib/plain-forms.ts).
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { fill, fillAnswer, fillTool, readBack, setsDirectly, shownFields, type PlainForm } from "../../apps/web/src/lib/page-form.ts";
-import { datesForm, jobField, nameForm, rulesForm, settingsForm, ticketForm } from "../../apps/web/src/lib/plain-forms.ts";
+import { dismissProposal, fill, fillAnswer, fillTool, freshMarks, marked, NO_MARKS, readBack, refusal, setsDirectly, shownFields, staleWords, takeProposal, undoSet, type FormMarks, type PlainForm } from "../../apps/web/src/lib/page-form.ts";
+import { datesForm, jobField, nameForm, rulesForm, settingsForm, settingsOf, ticketForm, type SettingsRead } from "../../apps/web/src/lib/plain-forms.ts";
 import { PAGES } from "../../apps/web/src/lib/page-context.ts";
 
 const NAME_SAVED = { access: "staff", characters: "", on: "on", greeting: "", seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "500", keepTurns: "", summariseAfter: "", idleHours: "", keepDays: "" };
 const DATES = datesForm("the-raids");
 const DATES_SAVED = { not_before: "2027-03-01", start_by: "2027-03-10", end_by: "2027-04-30" };
+/** How many sentences a text is: a full stop, a question or an exclamation mark that ends it or is followed by a space. */
+const sentences = (text: string): number => (text.match(/[.!?](\s|$)/g) ?? []).length;
 
 describe("fill_form: what the Writer may set, and what it only proposes", () => {
   it("sets free text a form declares direct (a greeting, a note), and reads the form back", () => {
@@ -98,11 +100,11 @@ describe("fill_form: what the Writer may set, and what it only proposes", () => 
 // The Settings page's one form: the schedule and each job's model (#481, step 5). A model or an effort changes what the
 // server pays: every value is a proposal, and the person saves the job with its own button.
 const PROVIDERS = [
-  { id: "anthropic", label: "Anthropic (Claude)", ready: true, efforts: ["default", "low", "medium", "high", "xhigh", "max"] },
-  { id: "openai", label: "OpenAI", ready: false, efforts: ["default", "low", "medium", "high"] },
-  { id: "xai", label: "xAI (Grok)", ready: true, efforts: ["default"] },
-  { id: "compatible", label: "Another OpenAI-compatible server", ready: true, efforts: ["default", "low", "medium", "high"] },
-  { id: "ollama", label: "Ollama (a model on your own machine)", ready: true, efforts: ["default"] },
+  { id: "anthropic", label: "Anthropic (Claude)", ready: true, hosted: true, efforts: ["default", "low", "medium", "high", "xhigh", "max"] },
+  { id: "openai", label: "OpenAI", ready: false, hosted: true, efforts: ["default", "low", "medium", "high"] },
+  { id: "xai", label: "xAI (Grok)", ready: true, hosted: true, efforts: ["default"] },
+  { id: "compatible", label: "Another OpenAI-compatible server", ready: true, hosted: false, efforts: ["default", "low", "medium", "high"] },
+  { id: "ollama", label: "Ollama (a model on your own machine)", ready: true, hosted: false, efforts: ["default"] },
 ];
 const JOBS = [
   { job: "answer", label: "Answering a player in game" },
@@ -146,8 +148,9 @@ describe("fill_form on Settings: each job's model", () => {
       const filled = fill(SETTINGS, SETTINGS_SAVED, SETTINGS_SAVED, args);
       expect(filled.ok, JSON.stringify(args)).toBe(false);
       const answer = fillAnswer(SETTINGS, filled);
-      expect(answer).toMatch(/^Refused, nothing was set in the form\. .* Fix it and set it again\.$/);
-      if (said) expect(answer).toContain(said);
+      expect(answer).toMatch(/^Refused, nothing was set in the form: .*; fix it and set it again\.$/);
+      expect(sentences(answer)).toBe(1);
+      if (said) expect(answer).toContain(said.slice(0, -1));
     }
     // a job saved on a local model: a model proposed for it alone is the person's choice, so refused with what to do
     const local = { ...SETTINGS_SAVED, answer_provider: "ollama", answer_model: "qwen3:14b", answer_effort: "default" };
@@ -164,6 +167,143 @@ describe("fill_form on Settings: each job's model", () => {
   });
 });
 
+// One proposal per job (#481 review): a job's provider, model and effort are proposed, used and dismissed together, and
+// the proposal is checked again, whole, at Use, against the form and the settings as they are then. Its fields edited or
+// saved since make it stale: dropped, with a line saying so. These are the rules components/page-form.tsx holds.
+describe("a job's model is one proposal, checked again at Use", () => {
+  const LOCAL = { ...SETTINGS_SAVED, answer_provider: "ollama", answer_model: "qwen3:14b", answer_effort: "default" };
+  /** The Writer's call, as the page runs it: judged, then marked. */
+  const call = (marks: FormMarks, now: Record<string, string>, saved: Record<string, string>, args: Record<string, string>, form = SETTINGS) => {
+    const filled = fill(form, now, saved, args);
+    expect(filled.ok, fillAnswer(form, filled)).toBe(true);
+    return marked(marks, form, now, saved, filled);
+  };
+
+  it("a job on Ollama: the Writer's Anthropic and its model are one proposal with one Use, which takes both or neither", () => {
+    const marks = call(NO_MARKS, LOCAL, LOCAL, { answer_provider: "anthropic", answer_model: "claude-sonnet-5-5", answer_effort: "low" });
+    // one proposal, by the job: never a model alone that Use could take under Ollama
+    expect(Object.keys(marks.proposals)).toEqual(["answer"]);
+    expect(marks.proposals.answer?.values).toEqual({ answer_provider: "anthropic", answer_model: "claude-sonnet-5-5", answer_effort: "low" });
+    const taken = takeProposal(marks, SETTINGS, LOCAL, LOCAL, "answer");
+    expect(taken.use).toEqual({ answer_provider: "anthropic", answer_model: "claude-sonnet-5-5", answer_effort: "low" });
+    expect(taken.marks.proposals).toEqual({});
+    // there is no Use of one field: a field's name is not a proposal
+    expect(takeProposal(marks, SETTINGS, LOCAL, LOCAL, "answer_model").use).toBeUndefined();
+  });
+
+  it("checks the job's EFFECTIVE provider when only a model or an effort is proposed: its key set, hosted, at its standard endpoint", () => {
+    // a job saved on OpenAI, whose key is not set: a model alone is refused, though the provider was not proposed
+    const onOpenAi = { ...SETTINGS_SAVED, answer_provider: "openai", answer_model: "gpt-5.5", answer_effort: "low" };
+    expect(fillAnswer(SETTINGS, fill(SETTINGS, onOpenAi, onOpenAi, { answer_model: "gpt-5.5-mini" }))).toContain("OpenAI is not set up on this server");
+    expect(fill(SETTINGS, onOpenAi, onOpenAi, { answer_effort: "high" }).ok).toBe(false);
+    // OpenAI keyed, but its endpoint changed to an address of this server's own: possibly local, refused
+    const custom = settingsForm({ schedule: false, jobs: JOBS, providers: PROVIDERS.map((p) => (p.id === "openai" ? { ...p, ready: true, hosted: false } : p)) });
+    expect(fillAnswer(custom, fill(custom, onOpenAi, onOpenAi, { answer_model: "gpt-5.5-mini" }))).toContain("OpenAI is reached at an address of this server's own, which may be a model on the person's own machine");
+    expect(fill(custom, SETTINGS_SAVED, SETTINGS_SAVED, { answer_provider: "openai", answer_model: "gpt-5.5" }).ok).toBe(false);
+    // and the same keyed at its standard endpoint is proposed
+    const keyed = settingsForm({ schedule: false, jobs: JOBS, providers: PROVIDERS.map((p) => (p.id === "openai" ? { ...p, ready: true } : p)) });
+    expect(fill(keyed, onOpenAi, onOpenAi, { answer_model: "gpt-5.5-mini" })).toMatchObject({ ok: true, proposed: { answer_model: "gpt-5.5-mini" } });
+    // a new provider comes with its model, and an effort the new provider takes
+    expect(fillAnswer(SETTINGS, fill(SETTINGS, SETTINGS_SAVED, SETTINGS_SAVED, { answer_provider: "xai" }))).toContain("a new provider is proposed with its model");
+    expect(fillAnswer(SETTINGS, fill(SETTINGS, SETTINGS_SAVED, SETTINGS_SAVED, { answer_provider: "xai", answer_model: "grok-4.3" }))).toContain("xAI (Grok) takes the efforts default");
+  });
+
+  it("is checked again at Use against the settings as they are then: a key removed since drops it, with why", () => {
+    const keyed = settingsForm({ schedule: false, jobs: JOBS, providers: PROVIDERS.map((p) => (p.id === "openai" ? { ...p, ready: true } : p)) });
+    const marks = call(NO_MARKS, SETTINGS_SAVED, SETTINGS_SAVED, { answer_provider: "openai", answer_model: "gpt-5.5", answer_effort: "low" }, keyed);
+    // the key was removed (another tab, or Providers here): the form is drawn again from what the Studio says now
+    const taken = takeProposal(marks, SETTINGS, SETTINGS_SAVED, SETTINGS_SAVED, "answer");
+    expect(taken.use).toBeUndefined();
+    expect(taken.marks.proposals).toEqual({});
+    expect(taken.marks.dropped.answer).toBe("The Writer's proposal for Answering a player in game was dropped: OpenAI is not set up on this server: its key is set under Providers first, by the person.");
+    expect(sentences(taken.marks.dropped.answer ?? "")).toBe(1);
+    // and its endpoint changed since: dropped too
+    const moved = settingsForm({ schedule: false, jobs: JOBS, providers: PROVIDERS.map((p) => (p.id === "openai" ? { ...p, ready: true, hosted: false } : p)) });
+    expect(takeProposal(marks, moved, SETTINGS_SAVED, SETTINGS_SAVED, "answer").marks.dropped.answer).toContain("may be a model on the person's own machine");
+  });
+
+  it("a person's edit of the job, or a save of it, while a proposal waits: the proposal is dropped with a line saying so, and never used", () => {
+    const marks = call(NO_MARKS, SETTINGS_SAVED, SETTINGS_SAVED, { answer_model: "claude-sonnet-5-5" });
+    expect(freshMarks(marks, SETTINGS, SETTINGS_SAVED, SETTINGS_SAVED)).toBe(marks);
+    // the person switched the job to Ollama by hand: the model alone must not be taken under it
+    const edited = { ...SETTINGS_SAVED, answer_provider: "ollama", answer_model: "", answer_effort: "default" };
+    const stale = freshMarks(marks, SETTINGS, edited, SETTINGS_SAVED);
+    expect(stale.proposals).toEqual({});
+    expect(stale.dropped).toEqual({ answer: staleWords("Answering a player in game") });
+    expect(stale.dropped.answer).toBe("The Writer's proposal for Answering a player in game was dropped: it was changed or saved since it was proposed.");
+    // Use pressed before the page noticed: the same, nothing taken
+    const late = takeProposal(marks, SETTINGS, edited, SETTINGS_SAVED, "answer");
+    expect(late.use).toBeUndefined();
+    expect(late.marks).toMatchObject({ proposals: {}, dropped: { answer: staleWords("Answering a player in game") } });
+    // saved since (the job's Save, another tab): dropped as well
+    const saved = { ...SETTINGS_SAVED, answer_model: "claude-opus-5-5" };
+    expect(freshMarks(marks, SETTINGS, saved, saved).dropped.answer).toBe(staleWords("Answering a player in game"));
+    expect(takeProposal(marks, SETTINGS, saved, saved, "answer").use).toBeUndefined();
+    // another job's edit leaves it be
+    expect(freshMarks(marks, SETTINGS, { ...SETTINGS_SAVED, chat_model: "claude-opus-5-5" }, SETTINGS_SAVED)).toBe(marks);
+  });
+
+  it("proposals on two job cards at once: Use on one leaves the other, Dismiss takes one away, a new proposal replaces the job's old one", () => {
+    let marks = call(NO_MARKS, SETTINGS_SAVED, SETTINGS_SAVED, { answer_model: "claude-sonnet-5-5" });
+    marks = call(marks, SETTINGS_SAVED, SETTINGS_SAVED, { chat_provider: "xai", chat_model: "grok-4.3", chat_effort: "default" });
+    expect(Object.keys(marks.proposals).sort()).toEqual(["answer", "chat"]);
+    const taken = takeProposal(marks, SETTINGS, SETTINGS_SAVED, SETTINGS_SAVED, "chat");
+    expect(taken.use).toEqual({ chat_provider: "xai", chat_model: "grok-4.3", chat_effort: "default" });
+    expect(Object.keys(taken.marks.proposals)).toEqual(["answer"]);
+    // the page takes the chat job's values: the answer job's proposal is not stale for it
+    const afterUse = { ...SETTINGS_SAVED, ...taken.use };
+    expect(freshMarks(taken.marks, SETTINGS, afterUse, SETTINGS_SAVED).proposals.answer?.values).toEqual({ answer_model: "claude-sonnet-5-5" });
+    // Dismiss
+    const dismissed = dismissProposal(taken.marks, "answer");
+    expect(dismissed.proposals).toEqual({});
+    // a second call for the same job is one proposal in place of the first, and a dropped line of that job goes
+    const again = call({ ...marks, dropped: { answer: staleWords("Answering a player in game") } }, SETTINGS_SAVED, SETTINGS_SAVED, { answer_model: "claude-opus-5-5", answer_effort: "high" });
+    expect(again.proposals.answer?.values).toEqual({ answer_model: "claude-opus-5-5", answer_effort: "high" });
+    expect(again.dropped).toEqual({});
+    // Dismiss on a dropped line takes it away
+    expect(dismissProposal({ ...NO_MARKS, dropped: { answer: "x" } }, "answer")).toEqual(NO_MARKS);
+  });
+
+  it("the schedule: fewer arcs at once is set with Undo, judged against what the service holds when the call is judged", () => {
+    const form = settingsForm({ schedule: true, jobs: JOBS, providers: PROVIDERS });
+    const now = { on: "on", at_once: "", ...SETTINGS_SAVED };
+    const saved = { on: "on", at_once: "3", ...SETTINGS_SAVED };
+    const filled = fill(form, now, saved, { at_once: "2" });
+    expect(filled).toMatchObject({ ok: true, set: ["at_once"] });
+    const marks = marked(NO_MARKS, form, now, saved, filled);
+    expect(marks.set).toEqual({ at_once: { value: "2", was: "" } });
+    const undone = undoSet(marks, "at_once");
+    expect(undone.was).toBe("");
+    expect(undone.marks.set).toEqual({});
+    // the person typed over it: the mark goes, Undo has nothing to do
+    expect(freshMarks(marks, form, { ...now, at_once: "4" }, saved).set).toEqual({});
+    // another tab saved 1 since this tab read 3: the page asks the service again before it judges (usePageForm's
+    // `fresh`), and against 1, 2 is more: proposed, not set
+    expect(fill(form, now, { ...saved, at_once: "1" }, { at_once: "2" })).toMatchObject({ ok: true, set: [], proposed: { at_once: "2" } });
+    // the switch is its own proposal, apart from the arcs at once and from every job
+    const both = call(NO_MARKS, now, saved, { on: "off", answer_model: "claude-sonnet-5-5" }, form);
+    expect(Object.keys(both.proposals).sort()).toEqual(["answer", "on"]);
+  });
+
+  it("what the Writer is told of Settings holds no key, no key's ending and no address, even with keys set and addresses changed", () => {
+    const KEY = "sk-proj-abcdefghijklmnopqrstuvwxyz0123";
+    // the Studio's answer as it comes: a key's ending, its source, the addresses (and, were one ever sent, a key)
+    const providers = [
+      { id: "anthropic", label: "Anthropic (Claude)", needs_key: true, needs_url: false, has_key: true, key_hint: "…wxyz", key_source: "settings", base_url: null, default_url: null, hosted: true, efforts: ["default", "low"], api_key: KEY },
+      { id: "openai", label: "OpenAI", needs_key: true, needs_url: false, has_key: true, key_hint: "…0123", key_source: "environment", base_url: "http://10.1.2.3:8080/v1", default_url: null, hosted: false, efforts: ["default", "low"] },
+        { id: "ollama", label: "Ollama (a model on your own machine)", needs_key: false, needs_url: true, has_key: false, key_hint: null, key_source: null, base_url: "http://my-machine:11434", default_url: null, hosted: false, efforts: ["default"] },
+    ];
+    const read: SettingsRead = { jobs: [{ job: "answer", label: "Answering a player in game", provider: "openai", model: "gpt-5.5", effort: "low" }], providers };
+    const { form, saved } = settingsOf(read, { actions: true, on: true, atOnce: 3 });
+    const proposed = fill(form, saved, saved, { answer_provider: "anthropic", answer_model: "claude-sonnet-5-5" });
+    const refused = fill(form, saved, saved, { answer_model: "gpt-5.5-mini" });
+    const told = JSON.stringify([fillTool(form), shownFields(form, saved), readBack(form, saved), fillAnswer(form, proposed), fillAnswer(form, refused), form]);
+    for (const secret of [KEY, "wxyz", "0123", "10.1.2.3", "8080", "my-machine", "11434", "http", "sk-"]) expect(told, secret).not.toContain(secret);
+    // and what it is told is enough to refuse the custom endpoint
+    expect(refused.ok).toBe(false);
+  });
+});
+
 describe("fill_form: refusals", () => {
   it("refuses in one sentence each, and sets nothing: a value of the wrong shape, a field the form has not, nothing at all", () => {
     const form = nameForm("support");
@@ -176,10 +316,17 @@ describe("fill_form: refusals", () => {
     ] as const) {
       const filled = fill(form, NAME_SAVED, NAME_SAVED, args);
       expect(filled.ok, JSON.stringify(args)).toBe(false);
-      if (said.startsWith("Seconds")) expect(fillAnswer(form, filled)).toMatch(/^Refused, nothing was set in the form\. Seconds .* is (at least 30|a whole number)\. Fix it and set it again\.$/);
-      else expect(fillAnswer(form, filled)).toBe(`Refused, nothing was set in the form. ${said} Fix it and set it again.`);
+      const answer = fillAnswer(form, filled);
+      if (said.startsWith("Seconds")) expect(answer).toMatch(/^Refused, nothing was set in the form: Seconds .* is (at least 30|a whole number); fix it and set it again\.$/);
+      else expect(answer).toBe(`Refused, nothing was set in the form: ${said.slice(0, -1)}; fix it and set it again.`);
+      expect(sentences(answer), answer).toBe(1);
     }
-    expect(fillAnswer(form, fill(form, NAME_SAVED, NAME_SAVED, { password: "x" }))).toMatch(/^Refused, nothing was set in the form\. password is not a field of this form: its fields are access, /);
+    expect(fillAnswer(form, fill(form, NAME_SAVED, NAME_SAVED, { password: "x" }))).toMatch(/^Refused, nothing was set in the form: password is not a field of this form: its fields are access, /);
+    // several problems, and a problem said in sentences of its own (the roadmap's dates): still one sentence
+    const many = fillAnswer(form, fill(form, NAME_SAVED, NAME_SAVED, { access: "admins", seconds: "ten" }));
+    expect(many).toBe("Refused, nothing was set in the form: Who may use it is one of everyone, staff, list; Seconds for one answer (empty: the default) is a whole number; fix it and set it again.");
+    expect(sentences(many)).toBe(1);
+    expect(sentences(refusal(["Start by comes before not before.", "End by is not a date. Write it again."]))).toBe(1);
     // a check across fields, as the page's own, of a proposal too: refused whole
     const crossed = fill(DATES, DATES_SAVED, DATES_SAVED, { end_by: "2027-01-01" });
     expect(crossed.ok).toBe(false);

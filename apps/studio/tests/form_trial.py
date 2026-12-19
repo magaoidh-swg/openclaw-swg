@@ -277,7 +277,7 @@ def page_step(text: str, results: list[dict[str, Any]], names: dict[str, str], t
             return ("fill_form", {"answer_provider": "ollama", "answer_model": "qwen3:14b"} if local else hosted)
         if tries[-1].get("status") == "error" and len(tries) == 1:
             return ("fill_form", hosted)
-        return "I proposed Claude Sonnet 5.5 at low effort for answering players: press Use beside each, then Save."
+        return "I proposed Claude Sonnet 5.5 at low effort for answering players: press Use, then Save."
     wants = next((kind for kind in KINDS if f"open a new {kind}" in lower), None)
     if wants and "open_page" in tools and "open_page" not in done:
         return ("open_page", {"page": "/lore/new", "kind": wants})

@@ -162,6 +162,9 @@ them in the page, on the form's state. The names are each page's in `pages.json`
 saves, approves, starts or publishes. A plain form of another page (a ticket's answer, a name, the Rules, Settings) has one
 tool, `fill_form` (`apps/web/src/lib/page-form.ts`), and proposes what loosens the server or changes what it pays
 (a job's model). A page of several parts lends them as one form (Settings: `settingsForm` in `plain-forms.ts`).
+Fields that mean nothing apart (a job's provider, model and effort) are one proposal (`groups`), checked again at
+Use and dropped when an edit or a save makes it stale. A route declares the forms it holds (`forms`, `holds`), and
+the Studio refuses a form of another kind from it.
 Both points below were open in the plan and are settled by running it (`apps/studio/tests/test_forms.py` on the
 Studio's side, a headless browser on the page's).
 

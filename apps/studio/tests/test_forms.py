@@ -7,6 +7,7 @@ the game master's tools, and this test in place of the page. The database is rea
 import asyncio
 import json
 import os
+import re
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any, cast
@@ -27,6 +28,7 @@ from studio.forms import (
     PAGE_CLOSING,
     SUGGEST_CLOSING,
     FormState,
+    FormToolRefused,
     FormTurn,
     OfferedTool,
     PageAnswer,
@@ -963,10 +965,51 @@ def test_the_settings_form_is_offered_only_by_the_settings_page() -> None:
     # a page that lists model use, or the jobs' records, does not offer it
     for route in ("/usage", "/audit", "/connect"):
         with pytest.raises(ValueError, match=f"fill_form: not a tool the page {route} may give the Writer"):
+            offered(["fill_form"], PageState(route=route))
+        with pytest.raises(FormToolRefused, match=re.escape(f"settings: not a form the page {route} holds")):
             offered(["fill_form"], PageState(route=route), form)
-    # and the Settings form's tool is not another form's: a lore entry's form has no job's model
-    with pytest.raises(ValueError, match="not a tool of the form open now"):
+    # and the Settings page holds no other form: a lore entry's form named from it is refused, tools or none
+    with pytest.raises(
+        FormToolRefused, match=re.escape("theme: not a form the page /settings holds. Its forms are: settings.")
+    ):
         offered(["fill_form"], settings, FormState(kind="theme"))
+
+
+def test_a_form_kind_is_bound_to_its_route_as_the_tools_are() -> None:
+    """#481 review: the route declares its forms in the service's registry. A request on /rules naming the Settings
+    form, or on /settings naming the Rules form, would have the Studio resolve the other page's schema: refused."""
+    rules = PageState(route="/rules")
+    settings = PageState(route="/settings")
+    with pytest.raises(
+        FormToolRefused, match=re.escape("settings: not a form the page /rules holds. Its forms are: rules.")
+    ):
+        offered(["fill_form"], rules, FormState.model_validate(SETTINGS_FORM))
+    with pytest.raises(
+        FormToolRefused, match=re.escape("rules: not a form the page /settings holds. Its forms are: settings.")
+    ):
+        offered(["fill_form"], settings, FormState(kind="rules"))
+    # the same refusal when the request names only the form, and no tool
+    with pytest.raises(FormToolRefused, match=re.escape("settings: not a form the page /rules holds")):
+        offered([], rules, FormState.model_validate(SETTINGS_FORM))
+    # each page's own form resolves its own schema
+    assert "answer_provider" in str(
+        offered(["fill_form"], settings, FormState.model_validate(SETTINGS_FORM))["fill_form"].parameters
+    )
+    assert "answer_provider" not in str(offered(["fill_form"], rules, FormState(kind="rules"))["fill_form"].parameters)
+    # a lore entry's form only where lore is held, a headline's only on the News page
+    assert offered(["set_fields"], PageState(route="/lore/new"), FormState(kind="theme"))
+    assert offered(["set_fields"], PageState(route="/news"), FormState(kind="news"))
+    with pytest.raises(FormToolRefused, match=re.escape("news: not a form the page /lore/new holds")):
+        offered(["set_fields"], PageState(route="/lore/new"), FormState(kind="news"))
+    with pytest.raises(
+        FormToolRefused, match=re.escape("theme: not a form the page /news holds. Its forms are: news.")
+    ):
+        offered(["set_fields"], PageState(route="/news"), FormState(kind="theme"))
+    # and a page with no form holds none
+    with pytest.raises(
+        FormToolRefused, match=re.escape("settings: not a form the page /usage holds. Its forms are: none.")
+    ):
+        offered([], PageState(route="/usage"), FormState.model_validate(SETTINGS_FORM))
 
 
 @needs_database
@@ -990,8 +1033,8 @@ async def test_a_job_model_the_settings_page_refuses_goes_back_to_the_writer_whi
     assert "The Settings page's form" in str(page.model.prompts[0]["system"])
     # the page refuses a local model: nothing is proposed, the Writer reads why and proposes again
     refused = (
-        "Refused, nothing was set in the form. Answering a player in game: provider is one of anthropic, openai, xai."
-        " Fix it and set it again."
+        "Refused, nothing was set in the form: Answering a player in game: provider is one of anthropic, openai, xai;"
+        " fix it and set it again."
     )
     second = await page.answer("t1", refused, "error-text", "fill_form", **SETTINGS_ASK)
     assert [(call["toolName"], call["toolCallId"]) for call in of(second.text, "b")] == [("fill_form", "t2")]

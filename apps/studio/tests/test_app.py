@@ -612,6 +612,30 @@ async def test_a_provider_key_or_address_asks_for_the_password_again(
     assert has_key(saved.json()) is True
     assert key not in saved.text
 
+    # whether it is reached at its own, standard endpoint, as a yes or no (#481): the Writer proposes a job's model on
+    # it only then. Sent to another address it may be a model on the person's own machine, and nothing of the address
+    # or the key goes with the answer's yes or no
+    def hosted(view: object) -> dict[str, bool]:
+        assert isinstance(view, dict)
+        providers = view["providers"]
+        assert isinstance(providers, list)
+        return {p["id"]: p["hosted"] for p in providers}
+
+    assert hosted(saved.json()) == {
+        "anthropic": True,
+        "openai": True,
+        "xai": True,
+        "compatible": False,
+        "ollama": False,
+    }
+    custom = await client.put(
+        "/studio/settings/providers/openai", json={"base_url": "http://elsewhere:8000/v1", "password": WEB_PASSWORD}
+    )
+    assert custom.status_code == 200
+    assert hosted(custom.json())["openai"] is False
+    standard = await client.put("/studio/settings/providers/openai", json={"base_url": ""})
+    assert hosted(standard.json())["openai"] is True
+
     # an open deployment never saves one, and says what to set instead
     CORE_OPEN.append(True)
     try:

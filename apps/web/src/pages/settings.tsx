@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { api, studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
 import { ScheduleSettings, switchedWords, useSchedule } from "@/components/arc-schedule";
 import { PageFormLines, usePageForm } from "@/components/page-form";
-import { jobField, settingsForm } from "@/lib/plain-forms";
+import { JOB_PARTS, jobField, settingsOf } from "@/lib/plain-forms";
 import { useHas } from "@/lib/server";
 import { holidayRows, type HolidayRow, type HolidaysView } from "@/lib/holidays";
 import { useLoad } from "@/lib/live";
@@ -368,10 +368,6 @@ function HolidaysSection() {
 }
 
 
-/** Whether a provider can be used: its key, or its address, is set. */
-const providerReady = (p: ProviderSetting): boolean => (!p.needs_key || p.has_key) && (!p.needs_url || Boolean(p.base_url));
-const PARTS = ["provider", "model", "effort"] as const;
-
 export function SettingsPage() {
   const there = useHas();
   const [settings, setSettings] = useState<StudioSettings>();
@@ -381,28 +377,33 @@ export function SettingsPage() {
   }, []);
   // What is chosen for each job and not saved yet: what a person picked, or a proposal of the Writer's they used.
   const [drafts, setDrafts] = useState<Record<string, ModelChoice>>({});
-  const schedule = useSchedule(there("arcs"));
+  const arcs = there("arcs");
+  const schedule = useSchedule(arcs);
   const sv = schedule.view.data;
   const jobs = settings?.jobs ?? [];
   const savedOf = (job: JobSetting): ModelChoice => ({ provider: job.provider, model: job.model, effort: job.effort });
   const draftOf = (job: JobSetting): ModelChoice => drafts[job.job] ?? savedOf(job);
   // The page's one form for the Writer (#481, step 5): the schedule, where this server has arcs and lets the page
-  // change it, and each job's model. Every job's value is a proposal: the person uses it, then saves the job.
-  const form = settingsForm({
-    schedule: Boolean(sv?.actions),
-    jobs: jobs.map((j) => ({ job: j.job, label: j.label })),
-    providers: (settings?.providers ?? []).map((p) => ({ id: p.id, label: p.label, ready: providerReady(p), efforts: p.efforts })),
-  });
-  const asFields = (of: (job: JobSetting) => ModelChoice) => Object.fromEntries(jobs.flatMap((j) => PARTS.map((part) => [jobField(j.job, part), of(j)[part]])));
-  const switched = sv?.on ? "on" : "off";
-  const writer = usePageForm(form, { ...(sv ? { on: switched, at_once: schedule.many } : {}), ...asFields(draftOf) }, (next) => schedule.setMany(next.at_once ?? ""), {
-    saved: { ...(sv ? { on: switched, at_once: String(sv.atOnce) } : {}), ...asFields(savedOf) },
-    use: (field, value) => {
-      if (field === "on") return void schedule.save({ on: value === "on" }, switchedWords(value === "on"));
-      if (field === "at_once") return schedule.setMany(value);
-      for (const j of jobs)
-        for (const part of PARTS)
-          if (jobField(j.job, part) === field) return setDrafts((d) => ({ ...d, [j.job]: { ...(d[j.job] ?? savedOf(j)), [part]: value } }));
+  // change it, and each job's model, one proposal per job. The person uses a job's proposal whole, then saves the job.
+  const { form, saved } = settingsOf(settings, sv);
+  const values = { ...(sv ? { on: sv.on ? "on" : "off", at_once: schedule.many } : {}), ...Object.fromEntries(jobs.flatMap((j) => JOB_PARTS.map((part) => [jobField(j.job, part), draftOf(j)[part]]))) };
+  const writer = usePageForm(form, values, (next) => schedule.setMany(next.at_once ?? ""), {
+    saved,
+    // a call and a Use are judged against what the services hold now (a key removed, a limit saved in another tab)
+    fresh: async () => {
+      const [read, held] = await Promise.all([studio.settings(), arcs ? api.schedule() : Promise.resolve(undefined)]);
+      setSettings(read);
+      if (arcs) schedule.view.reload();
+      return settingsOf(read, held);
+    },
+    use: (taken) => {
+      if (taken.on !== undefined) return void schedule.save({ on: taken.on === "on" }, switchedWords(taken.on === "on"));
+      if (taken.at_once !== undefined) return schedule.setMany(taken.at_once);
+      // a job's proposal, whole: its provider, model and effort together
+      for (const j of jobs) {
+        const mine = JOB_PARTS.filter((part) => taken[jobField(j.job, part)] !== undefined);
+        if (mine.length) setDrafts((d) => ({ ...d, [j.job]: { ...draftOf(j), ...Object.fromEntries(mine.map((part) => [part, taken[jobField(j.job, part)]])) } as ModelChoice }));
+      }
     },
     on: Boolean(sv?.actions) || jobs.length > 0,
   });
@@ -447,7 +448,7 @@ export function SettingsPage() {
                     setSettings(saved);
                     setDrafts(({ [job.job]: _, ...rest }) => rest);
                   }}
-                  lines={<PageFormLines form={form} writer={writer} only={PARTS.map((part) => jobField(job.job, part))} />}
+                  lines={<PageFormLines form={form} writer={writer} only={[job.job]} />}
                 />
               ))}
             </div>

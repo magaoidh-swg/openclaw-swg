@@ -24,6 +24,7 @@ from studio.models import (
     choose_for_agent,
     from_environment,
     hint,
+    hosted_at_standard_endpoint,
     list_models,
     picked,
     recommended,
@@ -40,6 +41,20 @@ SETTINGS = Settings(
     model_id="qwen3:14b",
     model_base_url="http://ollama:11434",
 )
+
+
+def test_a_provider_is_hosted_only_at_its_own_standard_endpoint() -> None:
+    """#481 review: the Writer proposes a job's model only on a hosted provider at its standard endpoint. An OpenAI or
+    xAI key sent to another address may reach a model on the person's own machine, and a local provider is never one."""
+    assert hosted_at_standard_endpoint("anthropic", None)
+    assert hosted_at_standard_endpoint("openai", None)
+    assert hosted_at_standard_endpoint("xai", "https://api.x.ai/v1")
+    assert not hosted_at_standard_endpoint("openai", "http://my-machine:8000/v1")
+    assert not hosted_at_standard_endpoint("xai", "http://my-machine:8000/v1")
+    assert not hosted_at_standard_endpoint("anthropic", "http://my-machine:8000")
+    assert not hosted_at_standard_endpoint("ollama", None)
+    assert not hosted_at_standard_endpoint("ollama", "http://ollama:11434")
+    assert not hosted_at_standard_endpoint("compatible", "https://api.openai.com/v1")
 
 
 def test_a_key_is_sealed_at_rest_and_only_its_end_is_shown() -> None:
