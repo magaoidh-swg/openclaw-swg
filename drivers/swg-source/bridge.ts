@@ -267,12 +267,14 @@ export const LOGIN_MESSAGE_MAX = 500;
 /** revoke_skills: each prefix is 6-60 of a-z, 0-9, _ (the bridge's rule, so a short prefix cannot sweep everything). */
 export const SKILL_PREFIX = /^[a-z0-9_]{6,60}$/;
 
-export const QUEST_ACTIONS = ["list", "status", "grant", "complete", "clear"] as const;
+export const QUEST_ACTIONS = ["list", "status", "grant", "complete", "clear", "signal"] as const;
 export type QuestAction = (typeof QUEST_ACTIONS)[number];
 /** Quest actions that only read; the others change the player and are journalled. */
 export const QUEST_READS: readonly QuestAction[] = ["list", "status"];
 /** A ground quest name as the quest tables have it, with or without the quest/ prefix. */
 export const QUEST_NAME = /^[a-z0-9_/]{1,120}$/;
+/** signal: a signal name as a quest task's SIGNAL_NAME column has it (the bridge's rule: no dot, which would nest the game's count objvar). */
+export const QUEST_SIGNAL = /^[A-Za-z0-9_-]{1,64}$/;
 /** list: a substring of the quest name. */
 export const QUEST_MATCH = /^[a-z0-9_/]{1,60}$/;
 

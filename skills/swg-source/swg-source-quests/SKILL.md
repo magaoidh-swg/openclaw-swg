@@ -63,6 +63,25 @@ Rules that keep a character's journal sane:
 - `clear` removes a quest, active or completed, so it can be taken again. It does not take
   rewards back.
 
+## A step that waits for a signal
+
+Many steps wait for a **signal** (a `wait_for_signal` task): the game's own script sends it when the
+player talks to someone, uses an object or reaches a place. `quest action=status name=<quest>`
+lists each such step of an active quest: `waits task=<n> signals=<name>(<got>/<needed>)`.
+
+When a player is stuck on one because its sender failed, `quest action=signal name=<quest>
+signal_name=<name>` applies one signal inline. A step that needs several signals gains one count. When the
+step's requirement is met, the game completes it and runs what follows (the next step, a
+follow-on quest, its messages).
+
+- **Find the sender first**: `find pattern=<signal name>` under
+  `dsrc/sku.0/sys.server/compiled/game/script/`. The sender may also give an item, count a
+  collection or spawn something; a signal does none of that. Say what the player misses.
+- A signal still skips what the player was meant to do. Use it to unstick, not to hurry.
+- It is refused when the quest does not wait for that name, and when another waiting step of any
+  quest of the character listens for the same name: the game would wake them all.
+- Read `status` again to check the count or see which step is active. Sending a signal needs GM bridge 9.
+
 ## Branches
 
 Faction and other choices are separate quests with similar names (for example `…_imp` and

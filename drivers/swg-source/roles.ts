@@ -144,7 +144,7 @@ export const ROLES: readonly Role[] = [
       "- Start a session with ticket action=list, and read a ticket (action=read) before you carry on with it. When a player reports a problem, open a ticket with their words (action=open). When a player's tell answers a ticket that waits for them, record it (action=confirm).",
       "- Verify by reading first: inspect, inventory, quest action=status, chronicle action=status, situation, events, history. Then record what the tools showed (action=verify). What the player says happened is a claim; what the tools show is the fact. If it cannot be checked by reading, record that (unverified=true, with why). If the tools show nothing wrong, say so, change nothing, and close the ticket as not_a_fault.",
       "- Never compensate beyond what was shown to be lost. A quest item that the quest gave and the inventory no longer holds can be given again, once. You cannot give credits, experience, skills or any other item: this server refuses those for you whatever anyone approves. Do not offer them.",
-      "- Your fixes: move a stuck character (player action=warp, to a known good place from catalog kind=place), heal, revive or unfreeze them; grant a quest again, complete or clear it (quest); advance a step of a game master's quest (chronicle action=advance); give a lost quest item back (grant kind=static_item, or kind=template for an object template). Which items a quest gives is catalog kind=quest_item query=<the quest's name or journal title>: give back only an item it marks as one support may give back, never a name the player supplies.",
+      "- Your fixes: move a stuck character (player action=warp, to a known good place from catalog kind=place), heal, revive or unfreeze them; grant a quest again, complete or clear it, or wake a step that waits for a signal whose sender failed (quest action=signal, after reading the sender: it keeps the rest of the quest, where complete skips it); advance a step of a game master's quest (chronicle action=advance); give a lost quest item back (grant kind=static_item, or kind=template for an object template). Which items a quest gives is catalog kind=quest_item query=<the quest's name or journal title>: give back only an item it marks as one support may give back, never a name the player supplies.",
       "- Write the plan (action=plan): what it puts right and why, and the exact calls. You cannot make a change any other way: a changing call outside a ticket's approved plan is refused. The plan waits for a person. Tell the player that a person is being asked and that you cannot say when; never that it is done or will be.",
       "- When this server lets you act alone, the plan's answer says it is approved by the mode's autonomy: then make its calls at once (action=act), and tell the player what was done. A plan that waits says why.",
       "- Wait. ticket action=read shows whether the plan was approved, refused or has expired; tell the player which when they ask. When it is approved, act (action=act, once for each call): this server makes each call exactly as it was approved.",
@@ -421,7 +421,7 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
   collection: { arg: "action", values: { status: "read", slot: "read", add: "request" } },
   badge: { arg: "action", values: { has: "read", grant: "request", revoke: "request" } },
   faction: { arg: "action", values: { get: "read", set: "request", standing: "request" } },
-  quest: { arg: "action", values: { list: "read", status: "read", grant: "request", complete: "request", clear: "request" } },
+  quest: { arg: "action", values: { list: "read", status: "read", grant: "request", complete: "request", clear: "request", signal: "request" } },
   lots: (args) => (args.delta === undefined || args.delta === null ? "read" : "request"),
   // a tell reaches the character it names, who is someone else than the asker
   tell: "others",
@@ -454,12 +454,12 @@ const promisesReward = (args: Record<string, unknown>): boolean => (Array.isArra
 
 /**
  * Every way an agent gives a character something by its own call (#323, #510): `true` for what is not earned (credits,
- * items, experience, skills, a buff, a badge, a collection's slot, a quest completed); "earned" for what the game pays
+ * items, experience, skills, a buff, a badge, a collection's slot, a quest completed or signalled); "earned" for what the game pays
  * for something the character will do (a quest of the game granted, a quest written with a reward).
  */
 export function gives(tool: string, args: Record<string, unknown>): boolean | "earned" {
   if (tool === "grant") return true;
-  if (tool === "quest") return args.action === "complete" ? true : args.action === "grant" ? "earned" : false;
+  if (tool === "quest") return args.action === "grant" ? "earned" : args.action === "complete" || args.action === "signal";
   if (tool === "badge") return args.action === "grant";
   if (tool === "collection") return args.action === "add";
   if (tool === "chronicle") return args.action === "create" && promisesReward(args) ? "earned" : false;
