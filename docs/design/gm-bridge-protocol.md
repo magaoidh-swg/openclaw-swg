@@ -122,6 +122,12 @@ A name is resolved with `questGetQuestId`, a lookup by checksum in a table loade
 returns 0 for an unknown name; an unknown name is refused before any other quest call. Space quests
 are a different system and are not covered.
 
+A successful signal result is
+`sent signal <s> to quest <q> task <n> (before: <counts>); one signal counted: read status`.
+The counts describe the step before the call. A fresh status read shows the updated count
+or omits the step once it ends. The result event carries the game's refusal if the quest is
+inactive, has no step waiting for the signal, or another step also listens for it.
+
 ### `scene`, `actor` and scene events
 
 `scene` spawns creatures next to the player and attaches `gm.gm_actor` to each. An actor is not

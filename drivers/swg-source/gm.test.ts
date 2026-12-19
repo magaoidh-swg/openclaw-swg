@@ -285,7 +285,7 @@ describe("inspect and quests", () => {
 
   it("signal updates a waiting step: checked, guarded, sent as signal, journalled and not undoable (#391)", async () => {
     const refusal = "not sent: signal cb_pointer_sinis would also wake another_quest task 1 (the game wakes every step that waits for it)";
-    let result = { ok: true, detail: "sent signal cb_pointer_sinis to quest corellia_cb_1_pointer task 0 (before: cb_pointer_sinis(0/2))" };
+    let result = { ok: true, detail: "sent signal cb_pointer_sinis to quest corellia_cb_1_pointer task 0 (before: cb_pointer_sinis(0/2)); one signal counted: read status" };
     const { server, calls } = await boot({
       script: (c) =>
         c.method === "hello"
