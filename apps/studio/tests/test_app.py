@@ -9,6 +9,7 @@ import json
 import logging
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -582,6 +583,93 @@ async def test_the_chat_chooses_the_model_for_its_conversation(
     assert (await client.get(f"/studio/conversations/{conversation}")).json()["conversation"]["choice"] == choice
 
     await client.delete(f"/studio/conversations/{conversation}")
+    await client.put("/studio/settings/providers/anthropic", json={"clear_key": True})
+
+
+async def model_use(since: datetime) -> set[tuple[str, str, str, str]]:
+    """The runs kept since a time, as the Model use page adds them up: job, provider, model and effort."""
+    assert DATABASE_URL
+    async with Database.open(DATABASE_URL) as database:
+        return {(s.job, s.provider, s.model, s.effort) for s in await database.usage_sums(since)}
+
+
+async def test_one_conversation_switches_provider_model_effort_and_thinking(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    """Issue #190: the chat's choice, from the Settings default to two providers, kept and counted under the job."""
+    client, runner = stack
+    signed_in(client)
+    since = datetime.now(UTC) - timedelta(seconds=5)
+    key = {"api_key": "sk-ant-api03-abcdefghijklmnop", "password": WEB_PASSWORD}
+    await client.put("/studio/settings/providers/anthropic", json=key)
+    address = {"base_url": "http://other.invalid/v1", "password": WEB_PASSWORD}
+    assert (await client.put("/studio/settings/providers/compatible", json=address)).status_code == 200
+    default = {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "low"}
+    assert (await client.put("/studio/settings/jobs/chat", json=default)).status_code == 200
+    message = [{"role": "user", "content": "Which cities have a cloning facility?"}]
+
+    # a new conversation holds no choice: its first turn runs on the chat job's model from Settings
+    conversation = (await client.post("/studio/conversations", json={})).json()["id"]
+    assert (await client.get(f"/studio/conversations/{conversation}")).json()["conversation"]["choice"] is None
+    assert (await client.post("/studio/chat", json={"conversation": conversation, "messages": message})).is_success
+    assert runner.models[-1] == ("chat", "anthropic", "claude-sonnet-5-5", "low")
+    assert (await client.get(f"/studio/conversations/{conversation}")).json()["conversation"]["choice"] is None
+
+    # the person changes the model, the effort and thinking in the chat
+    claude = {"job": "chat", "provider": "anthropic", "model": "claude-haiku-5-5", "effort": "medium", "thinking": "on"}
+    sent = await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "choice": claude})
+    assert sent.is_success
+    assert (runner.models[-1], runner.thinking[-1]) == (("chat", "anthropic", "claude-haiku-5-5", "medium"), "on")
+
+    # then the provider, in the same conversation: its own model, an effort it takes, and no thinking switch
+    other = {
+        "job": "chat",
+        "provider": "compatible",
+        "model": " made-up-model ",
+        "effort": "high",
+        "thinking": "default",
+    }
+    sent = await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "choice": other})
+    assert sent.is_success
+    assert (runner.models[-1], runner.thinking[-1]) == (("chat", "compatible", "made-up-model", "high"), "default")
+
+    # opened again, the conversation holds the last choice as it ran; another new one starts from Settings again
+    reopened = (await client.get(f"/studio/conversations/{conversation}")).json()["conversation"]["choice"]
+    assert reopened == other | {"model": "made-up-model"}
+    fresh = (await client.post("/studio/conversations", json={})).json()["id"]
+    assert (await client.get(f"/studio/conversations/{fresh}")).json()["conversation"]["choice"] is None
+
+    # every run is counted under the job, with the model and the effort it ran on
+    assert {
+        ("chat", "anthropic", "claude-sonnet-5-5", "low"),
+        ("chat", "anthropic", "claude-haiku-5-5", "medium"),
+        ("chat", "compatible", "made-up-model", "high"),
+    } <= await model_use(since)
+
+    # a choice the page never offers is refused by the service with one sentence, and nothing runs or is kept
+    runs = len(runner.models)
+    for bad in [
+        other | {"provider": "made-up-provider"},
+        other | {"model": "  "},
+        other | {"effort": "max"},
+        other | {"thinking": "on"},
+        other | {"job": "review"},
+    ]:
+        refused = await client.post(
+            "/studio/chat", json={"conversation": conversation, "messages": message, "choice": bad}
+        )
+        assert refused.status_code == 422, bad
+        assert isinstance(refused.json()["detail"], str), refused.json()
+    no_job = await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "job": "voice"})
+    assert no_job.status_code == 422
+    assert "no other job" in no_job.json()["detail"]
+    assert len(runner.models) == runs
+    assert (await client.get(f"/studio/conversations/{conversation}")).json()["conversation"]["choice"] == reopened
+
+    for made in (conversation, fresh):
+        await client.delete(f"/studio/conversations/{made}")
+    await client.delete("/studio/settings/jobs/chat")
+    await client.put("/studio/settings/providers/compatible", json={"base_url": ""})
     await client.put("/studio/settings/providers/anthropic", json={"clear_key": True})
 
 

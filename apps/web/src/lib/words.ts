@@ -582,6 +582,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "A story of the lore, a draft too, played in game for one character of the test list or of the team while it is written: nothing is paid, and nothing goes into the character's history, the news, the Given page or an arc. One step alone is placed beside the character with no quest in the journal; the whole story runs its quests in the journal and takes them out when it ends. It ends by itself after two hours, and at the character's next login after the game restarted. Off under the Official ruleset. Example: you try the scene of step 2 with the test character kira, change a line in the Studio, and press Again.",
       },
+      { word: "Queued story start", means: "A story set to start when the character logs in within seven days. Find it under Waiting for login on the Stories page and cancel it there if the player no longer needs it." },
       { word: "Story in play", means: "One character's story as it happens: the game master's plan for them (the brief) and a timeline of notes, tool calls and what the game reported. One begins when you start a playable story for a character, or when an agent begins one for a player." },
       { word: "Comm call", means: "A step of a playable story or a task of a quest: the game's own comm window opens with a speaker's face and words. For example: Pell Arvo calls, and asks to meet at the old well." },
       { word: "Scene", means: "A handful of characters the game master puts in front of a player and speaks through, live. It is gone when it is over." },
@@ -627,6 +628,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "The most one quest should pay a character of a level, from the game's own tables: in credits, what three missions from a terminal pay at that level; in experience, what one of the game's quests pays. Example: at level 34 that is 10,137 credits and 14,850 experience. A reward above it waits for an approval.",
       },
+      { word: "Unsettled", means: "A grant whose delivery is unknown. It counts against the budgets while its request stays open. The same grant waits for a result or for the developer to check the character’s inventory and clear it." },
       { word: "Promised", means: "The reward of a quest that is in a character's journal and not finished yet. It counts against the budgets from the moment the quest is written, and is dropped if the quest is abandoned." },
       { word: "Headline", means: "One or two sentences of news about what happened in an arc or a story, or in the resource report, for one planet or for everywhere. For example: The raiders at the river mouth are beaten. Kira and Tobin took part. It is news for seven days unless you say otherwise; one from the resource report for one to three days, and two of those at most in an edition. For example: Oxaxis, a Kammris Iron, is gone from Tatooine. Quadrene has taken its place." },
       {
@@ -728,6 +730,10 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Effort",
         means: "How hard a model works at a request: more effort is slower and costs more, and is worth it for a whole story. Each provider has its own steps; default leaves it to the provider. Chosen for each job on the Settings page, and for each conversation in the Studio, where the composer shows it beside the model's name (claude-sonnet-5-5 · Low). Example: a story on high effort, a quick question on low.",
+      },
+      {
+        word: "Provider",
+        means: "The company or server a model comes from: Anthropic, OpenAI, xAI, another OpenAI-compatible server, or Ollama on your own machine. One is set up on the Settings page with its key, or its address; only those set up are offered in the Studio's chat, and with one set up the chat shows it without a choice. Example: a conversation that starts on Anthropic and moves to another OpenAI-compatible server for one question.",
       },
       {
         word: "Thinking",

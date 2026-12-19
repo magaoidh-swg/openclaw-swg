@@ -89,7 +89,7 @@ application uses, with an example for each. An old address is not kept (no backw
 | Page | Shows | Can do |
 |---|---|---|
 | Arcs, and one arc | What is true of the world for many players, in phases (an arc puts no quest in a journal): who each is for, its phases, which one runs, its count, who took part, the arc's budget with what it has given, the log; when it runs, and where it stands on the roadmap (scheduled, waiting and why, started, missed and why) | Start, put on the roadmap or take off it, count, advance, suspend, resume, cancel |
-| Stories, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
+| Stories, and one of them | A character's story in play, its brief and activity timeline, plus stories waiting for login | Cancel a queued start, add a note, rewrite the brief, close or archive a story |
 | World | Which zones of the game are up, since when, and what waits for each. What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Switch a zone to "do not use" or back; look now; take a hand-placed change out; keep something you saw working in game as a good spot (a place in the lore that agents are offered first) |
 | News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named. The game's login message: what players read at login now, read from the game, and what was last set here and when | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off. Switch on "A model writes the news" (when the Studio runs): each new rule-made headline is written again by the model of the job "Writing the news" and waits under "Waiting for you" until you publish, edit or remove it; publishing it takes the place of the rule-made one. The page says whether this game's NewsNet terminals show the editions (bridge 9 and later). Set or clear the login message, and switch on "show the running arc's phase as the login message". The game saves that message itself: it stays until it is cleared |
 | Resources | What the ground and the market hold, by planet: each live resource type with its class, about how many days it has left, its attributes (the ones in the top tenth of their class marked), whether it is rare, how many harvesters draw on it there, the listings with the lowest, median and highest asking price a unit, and a small trend of the lowest price from the readings kept. When it was read, and what changed in the last week. Nobody is named; a count that fewer than three owners stand behind is "a few". The page is there only on a server whose game database is set and has been read | Read again (at most once a minute); filter by planet, class, rare or leaving and text, sort by days left, harvesters or the lowest asking price |
@@ -203,12 +203,15 @@ it is for. Before the send button is the model, which reads as the model and its
 ("claude-sonnet-5-5 · Low"; the provider's own effort is not named) and opens the four choices: the
 provider, the model (listed by the provider, or typed when it cannot list them), the effort, and
 for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
-key or address set are offered: keys are entered on the Settings page, never in the chat; a
-conversation whose provider is no longer set up says so in a line under the composer. A new
-conversation starts from the job's model here; choosing what you are making moves the model to
-that job's. The choice is kept with the conversation and shown again when it is opened. The
-Studio checks it on every turn and refuses an effort or a switch the provider does not take, in a
-sentence. When the model thinks aloud, its thinking shows in the chat as it happens and is not
+key or address set are offered: keys are entered on the Settings page, never in the chat; with
+only one set up the menu shows it as text, not as a choice; a conversation whose provider is no
+longer set up says so in a line under the composer. A new conversation starts from the job's
+model here; choosing what you are making moves the model to that job's. The choice is kept with
+the conversation, as it ran (the model's name trimmed), and shown again when it is opened. The
+Studio checks it on every turn and refuses, in one sentence that does not repeat what was sent, a
+provider it does not know or that is not set up, a choice with no model, an effort or a thinking
+switch the provider does not take, and a job other than anything, a story or an arc. Each run is
+counted on the Model use page under its job, with the model and effort it ran on. When the model thinks aloud, its thinking shows in the chat as it happens and is not
 kept. A character answering a player always uses the model chosen here.
 
 What the jobs used is on the **Model use** page: each run with its tokens in and out, by job, by

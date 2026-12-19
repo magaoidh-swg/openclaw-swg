@@ -1,5 +1,6 @@
 // An arc's phase names its playable stories, and counts by the ones finished (#497), on both stores.
 import { describe, expect, it } from "vitest";
+import { openArcTestDatabase } from "./arc-db.fixture.ts";
 import { ArcProblem, checkPhases, tickArcs } from "./arc.ts";
 import { finishedText, namedStories, phaseStories, storiesGone, storyFinished, storyProblemsIn } from "./arc-stories.ts";
 import { checkContent } from "./content.ts";
@@ -184,5 +185,5 @@ function behaves(name: string, open: () => Promise<Store>) {
 
 behaves("a phase's stories on SQLite", () => openStore({}));
 const url = process.env.TEST_DATABASE_URL;
-if (url) behaves("a phase's stories on PostgreSQL", () => openStore({ databaseUrl: url }));
+if (url) behaves("a phase's stories on PostgreSQL", () => openArcTestDatabase(url));
 else describe.skip("a phase's stories on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));

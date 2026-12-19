@@ -33,8 +33,7 @@ const sources = (folder: string): string[] =>
 function sitesIn(file: string): Site[] {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const out: Site[] = [];
-  const add = (node: ts.CallExpression | ts.NewExpression, kind: HeldKind) => {
-    const arg = node.arguments?.[0];
+  const add = (node: ts.CallExpression | ts.NewExpression, kind: HeldKind, arg = node.arguments?.[0]) => {
     if (arg) out.push({ file, line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, kind, text: arg.getText(source) });
   };
   const visit = (node: ts.Node): void => {
@@ -42,7 +41,13 @@ function sitesIn(file: string): Site[] {
       const callee = node.expression.getText(source);
       if (callee === "needsPerson") add(node, "held");
       else if (callee === "needsApproval") add(node, "risky");
-      else if (callee === "out.push" && file.endsWith("/budget.ts")) add(node, "held");
+      else if (callee === "out.push" && file.endsWith("/budget.ts")) {
+        const arg = node.arguments[0];
+        if (arg && ts.isObjectLiteralExpression(arg)) {
+          const text = arg.properties.find((p) => ts.isPropertyAssignment(p) && p.name.getText() === "text");
+          if (text && ts.isPropertyAssignment(text)) add(node, "held", text.initializer);
+        } else add(node, "held");
+      }
     } else if (ts.isNewExpression(node) && node.expression.getText(source) === "NeedsApproval") add(node, "setting");
     ts.forEachChild(node, visit);
   };
@@ -159,11 +164,11 @@ describe("the lists a server shows (#428)", () => {
   });
 
   it("lists no cap and no budget while the ruleset holds none (the switch caps is off), and everything else as before", () => {
-    const server = { tools: ["grant", "arc"], numbers, changes: () => true };
+    const server = { tools: ["grant", "arc", "story"], numbers, changes: () => true };
     const held = waitsView(CORE_HELD, [], server).waits.map((w) => w.what);
     const off = waitsView(CORE_HELD, [], { ...server, capped: false }).waits.map((w) => w.what);
     expect(held.filter((w) => !off.includes(w))).toEqual(CORE_HELD.filter((h) => h.caps).map((h) => h.what.replace(/\{([A-Za-z]+)\}/g, (_, n: string) => (numbers as Record<string, number>)[n]!.toLocaleString("en-US"))));
-    expect(CORE_HELD.filter((h) => h.caps)).toHaveLength(6);
+    expect(CORE_HELD.filter((h) => h.caps)).toHaveLength(7);
     expect(off).toContain(PROTECTED_WAITS);
     expect(off).toContain("Your own grant to a character who is not on the test list, while the ruleset holds a grant by hand");
   });

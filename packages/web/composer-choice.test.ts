@@ -3,7 +3,7 @@
 // things changes that one and what follows from it, for the conversation that is open.
 import { describe, expect, it } from "vitest";
 import { EFFORT_WORDS, MAKING, THINKING_WORDS, missing, starting, switchJob, switchProvider, type ChatChoice, type ProviderLike } from "../../apps/web/src/lib/chat-choice.ts";
-import { MAKING_CHOICES, NOTHING_CHOSEN, SEASON, THINKING_CHOICES, effortWord, jobOf, makingLabel, modelLabel, modelName, offered, problemLine, shown } from "../../apps/web/src/lib/composer-choice.ts";
+import { MAKING_CHOICES, NOTHING_CHOSEN, SEASON, THINKING_CHOICES, effortWord, inMenu, jobOf, makingLabel, modelLabel, modelName, offered, onlyProvider, problemLine, shown } from "../../apps/web/src/lib/composer-choice.ts";
 
 const provider = (id: string, more: Partial<ProviderLike> = {}): ProviderLike => ({
   id,
@@ -85,6 +85,20 @@ describe("the Studio chat's choice in the composer", () => {
     expect(offered(chat(), PROVIDERS).map((p) => p.id)).toEqual(["anthropic", "ollama"]);
     expect(offered({ ...chat(), provider: "openai" }, PROVIDERS).map((p) => p.id)).toEqual(["anthropic", "openai", "ollama"]);
     expect(offered(undefined, PROVIDERS).map((p) => p.id)).toEqual(["anthropic", "ollama"]);
+  });
+
+  it("shows the one provider set up as text, not as a choice (#190)", () => {
+    // two are set up: the provider is a choice
+    expect(onlyProvider(chat(), PROVIDERS)).toBeUndefined();
+    const one = [PROVIDERS[0], PROVIDERS[1], { ...PROVIDERS[2], base_url: null }];
+    expect(onlyProvider(chat(), one)?.id).toBe("anthropic");
+    expect(onlyProvider(undefined, one)?.id).toBe("anthropic");
+    // nothing chosen yet: the menu works on that provider, so its models are listed at once
+    expect(inMenu(undefined, one)).toEqual({ ...NOTHING_CHOSEN, provider: "anthropic" });
+    expect(inMenu(chat(), one)).toEqual(chat());
+    expect(inMenu(undefined, PROVIDERS)).toEqual(NOTHING_CHOSEN);
+    // a conversation on a provider no longer set up still gets the choice, to move to the one that is
+    expect(onlyProvider({ ...chat(), provider: "openai" }, one)).toBeUndefined();
   });
 
   it("shows an effort and thinking only where the provider takes them", () => {

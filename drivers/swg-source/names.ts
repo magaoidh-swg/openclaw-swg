@@ -11,7 +11,7 @@
  * rules that need no game are in packages/core/names.ts. A place is not a name: placecheck.ts.
  */
 import { createNameCache, distinct, NAME_CLOSE_MAX, NAME_SAFE, nameWord, rewardRefs, uncheckedNote, unknownSentence, worldRefs, type NameKind, type NameRef, type NameVerdict } from "../../packages/core/names.js";
-import { FIND_TARGET, PROP_TEMPLATE } from "./bridge.js";
+import { FIND_TARGET } from "./bridge.js";
 import { Refusal } from "./parse.js";
 import { CHOICE_TARGET, MESSAGE_TARGET, REHEARSAL_TARGET, SCENE_TARGET } from "./storyrun.js";
 
@@ -167,7 +167,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const record = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 const one = (kind: NameKind, name: string): NameRef[] => (name ? [{ kind, name }] : []);
 
-const GRANT_KIND: Record<string, NameKind> = { static_item: "item", template: "template", skill: "skill", xp: "xp", buff: "buff", badge: "badge" };
+const GRANT_KIND: Record<string, NameKind> = { skill: "skill", xp: "xp", buff: "buff", badge: "badge" };
 
 /** Targets of tasks only this server completes: a find, a scene, a choice, a plain message, and the task that holds a whole rehearsal's quest open (never completed). No creature has these names. */
 const RUNNER_TARGETS: ReadonlySet<string> = new Set([FIND_TARGET, SCENE_TARGET, CHOICE_TARGET, MESSAGE_TARGET, REHEARSAL_TARGET]);
@@ -200,9 +200,7 @@ export const TOOL_NAMES: Record<string, (p: Record<string, unknown>) => NameRef[
   spawn: (p) => one("creature", text(p.mobile)),
   scene: (p) => one("creature", text(p.mobile)),
   chronicle: (p) => (p.action === "create" ? chronicleRefs(p) : []),
-  // the crate a prop is by default is this server's own choice, not a name anyone gave
-  prop: (p) => (text(p.template) && text(p.template) !== PROP_TEMPLATE ? one("template", text(p.template)) : []),
-  world: (p) => (p.action === "place" ? worldRefs(p) : []),
+  world: (p) => (p.action === "place" && p.kind !== "object" ? worldRefs(p) : []),
   quest: (p) => (p.action === "list" || typeof p.action !== "string" ? [] : one("quest", text(p.name).toLowerCase().replace(/^quest\//, ""))),
   badge: (p) => one("badge", text(p.name)),
   collection: (p) => one(p.action === "status" ? "collection" : "slot", text(p.name)),
