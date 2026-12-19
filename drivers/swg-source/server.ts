@@ -681,6 +681,19 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       liveType: (name) => resources.liveType(name),
       resourceFacts: () => resources.facts(),
       resourceViews: () => resources.views(),
+      // the war score table's categories, for a war until (#499); an empty table is "cannot be read"
+      warRegionNames: async () => {
+        const rows = await warRegions().catch(() => []);
+        return rows.length ? rows.map((r) => r.name) : undefined;
+      },
+      // who is online, one read for everyone (the countdown bar of a phase's last hour, #396)
+      onlineNames: async (signal) => {
+        try {
+          return (await online(signal)).online.map((a) => a.name.trim().toLowerCase());
+        } catch {
+          return undefined;
+        }
+      },
       dbUnset: () => resources.off(),
       sqlplus,
     }));

@@ -48,7 +48,7 @@ import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
-import { BOOK, DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
+import { BOOK, DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
 import { onlyLooks } from "./changes.js";
 import { waitsFor } from "./held.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
@@ -182,6 +182,10 @@ async function main(): Promise<void> {
   });
   const { options, approvals, tickets, refreshStoryCaller, whenDecided } = withApprovals(plain, settings, undefined, context);
   game?.gm.onStoryStartApproval(approvals.park, refreshStoryCaller);
+  // A call the service makes by itself about one character (the countdown bar of a phase's last hour, #396) goes
+  // through the Game master's per-call decision as a call of a turn the clock started about them: not a player's request.
+  const gamemaster = roleNamed("gamemaster");
+  game?.gm.onServiceCheck((tool, args, player, signal) => (gamemaster ? refusal(gamemaster, tool, args, context, signal, false, { asker: player.toLowerCase(), asked: false }) : Promise.resolve("the Game master role is not defined")));
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
   // exit: 0 complete, 1 not complete, 2 the game cannot be asked. Nothing is changed (bridge/README.md).
   if (process.argv.includes("--bridge-check")) {
@@ -553,7 +557,7 @@ async function main(): Promise<void> {
     const gm = game?.gm;
     void gracefulStop({
       waitMs: NEWS_CLEAR_WAIT_MS,
-      ...(gm ? { clear: (signal: AbortSignal, deadline: number) => gm.clearNews(signal, deadline) } : {}),
+      ...(gm ? { clear: (signal: AbortSignal, deadline: number) => gm.clearNews(signal, deadline), bars: (signal: AbortSignal, deadline: number) => gm.closeBars(signal, deadline) } : {}),
       close: () => http.close(),
       log: (line) => console.error(`[swg-gamemaster] ${line}`),
       exit: (code) => process.exit(code),

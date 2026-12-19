@@ -6,7 +6,7 @@ import { arcBudgetHint, budgetLine, creditsWorth, payoutLevels, rewardRules, typ
 import { EVENT_TOKEN_OPTIONS } from "../../apps/web/src/lib/attendance.ts";
 import { ARC_AUDIENCE_MAX, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_STORIES_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_KINDS as CORE_REWARD_KINDS, ARC_REWARDS_MAX } from "../core/arc.ts";
 import { arcCost, LEVEL_MAX, payoutAt, rewardTable } from "../core/budget.ts";
-import { RESOURCE_DAYS_MAX } from "../core/conditions.ts";
+import { RESOURCE_DAYS_MAX, WAR_SHARE_MIN } from "../core/conditions.ts";
 import { checkContent, CONTENT_DATA_MAX, ContentProblem } from "../core/content.ts";
 import { fillPattern, fits, PATTERN_CLASSES_MAX, PATTERN_MIN_DAYS_DEFAULT, PATTERN_SLOTS } from "../core/pattern.ts";
 import type { TypeView } from "../core/resources.ts";
@@ -107,6 +107,7 @@ describe("the arc form's limits", () => {
       worldName: WORLD_NAME_MAX,
       worldAbout: WORLD_ABOUT_MAX,
       warPoints: WORLD_POINTS_MAX,
+      warShareMin: WAR_SHARE_MIN,
       level: LEVEL_MAX,
       coordinate: 8000,
       yawMin: -180,

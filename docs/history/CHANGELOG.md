@@ -6,6 +6,21 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The countdown bar of a phase's last hour, shown by the service** (#396). With the new setting
+  "The countdown bar in a phase's last hour" (Settings, off by default), the characters of a running
+  phase's ledger who are online see the game's countdown bar in the last hour of a phase that ends by
+  its days. It is shown once, again at a login in that hour with the time already gone, closed at the
+  next minute when the phase ends sooner (its count, its fact, an advance, a cancel, a pause), and
+  closed at a graceful stop. Each show goes through the Game master's per-call decision as a turn the
+  clock started. One read of who is online a minute while a window is open; nothing is stored.
+- **Who holds a war region, as a fact of the game** (#499). A phase's `until` and a theme's take
+  `{kind: "war", region, side, share?}`: a phase ends (or the last phase branches with its `onFact`
+  outcome) when a side holds a region, by more than half or by a least share; a theme is out of force
+  while it is true. The service reads the score with `world action=gcw_status`, one read a region in
+  five minutes, cached and never per player; what cannot be read is not known and moves nothing. The
+  arc form and a theme's time pick the region from the game's table; the Arcs page, `arc action=list`
+  and the situation say who holds it now. No store migration.
+
 - **Getting started and installing the GM bridge** (#175, #212, #278). The guide gives a
   service-only preview, a stock-server install using the published bridge, and the exact
   arguments for building from the forks. It explains the bridge 10 lease requirement and

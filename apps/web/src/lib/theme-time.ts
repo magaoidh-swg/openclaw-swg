@@ -59,6 +59,7 @@ export function themeTimeLine(draft: { data: string; starts: string; ends: strin
   if (s.during) parts.push(`while the event ${title(s.during)} is in force`);
   if (s.with) parts.push(`while the arc ${title(s.with)} runs`);
   for (const f of s.follows ?? []) if (f.arc.length) parts.push(`after ${listed(f.arc.map(title))} ended${f.outcomes?.length ? ` with ${f.outcomes.join(" or ")}` : ""}${f.afterDays ? `, ${f.afterDays} day${f.afterDays === 1 ? "" : "s"} later` : ""}${s.maxDays ? `, for ${s.maxDays} day${s.maxDays === 1 ? "" : "s"}` : ""}`);
-  if (s.until?.type) parts.push(`until ${s.until.type} ${s.until.days ? `has ${s.until.days} day${s.until.days === 1 ? "" : "s"} left or fewer` : "is gone"}${s.until.planet ? ` on ${s.until.planet}` : ""}`);
+  if (s.until?.kind === "war" && s.until.region) parts.push(`until ${s.until.side === "rebel" ? "the Rebels hold" : "the Empire holds"} ${s.until.share ? `at least ${s.until.share}% of ` : ""}${s.until.region}`);
+  else if (s.until?.type) parts.push(`until ${s.until.type} ${s.until.days ? `has ${s.until.days} day${s.until.days === 1 ? "" : "s"} left or fewer` : "is gone"}${s.until.planet ? ` on ${s.until.planet}` : ""}`);
   return `In force ${parts.join(", and ")}. All of it at once; told to agents only then, and seven days before as coming.`;
 }

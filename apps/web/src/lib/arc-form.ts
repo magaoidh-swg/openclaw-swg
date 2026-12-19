@@ -168,9 +168,17 @@ function rewardProblems(value: unknown, path: string, where: string, add: Add): 
   });
 }
 
-function untilProblems(value: unknown, path: string, where: string, add: Add): void {
+function untilProblems(value: unknown, path: string, where: string, add: Add, regions: readonly string[] = []): void {
   if (!given(value)) return;
   const u = rec(value);
+  if (u?.kind === "war") {
+    // a war rule (#499): a region of this game's war score table, a side, and a share from 51 to 100 when given
+    if (typeof u.region !== "string" || !ARC_SHAPES.region.test(u.region.trim())) add(`${path}.region`, where, "choose the war region");
+    else if (regions.length && !regions.includes(u.region.trim())) add(`${path}.region`, where, "not a war region of this game: choose one of its list");
+    if (u.side !== "imperial" && u.side !== "rebel") add(`${path}.side`, where, "choose the side that holds it");
+    if (given(u.share) && !whole(u.share, ARC_LIMITS.warShareMin, 100)) add(`${path}.share`, where, `the least share: a whole number from ${ARC_LIMITS.warShareMin} to 100, or empty for more than half`);
+    return;
+  }
   if (!u || u.kind !== "resource") return add(`${path}.type`, where, "choose the resource type");
   if (typeof u.type !== "string" || !ARC_SHAPES.resourceType.test(u.type.trim())) add(`${path}.type`, where, "the resource type: its name as the resource report gives it, such as Oxaxis");
   if (given(u.planet) && (typeof u.planet !== "string" || !ARC_SHAPES.resourcePlanet.test(u.planet.trim().toLowerCase()))) add(`${path}.planet`, where, "choose a planet of this game");
@@ -308,10 +316,10 @@ function phaseProblems(data: Rec, add: Add, regions: readonly string[] | undefin
     }
     storyProblems(p, at, where, add, counts);
     rewardProblems(p.rewards, `${at}.rewards`, where, add);
-    untilProblems(p.until, `${at}.until`, where, add);
+    untilProblems(p.until, `${at}.until`, where, add, regions);
     worldProblems(p.world, `${at}.world`, where, add, regions, Array.isArray(p.stories) ? p.stories.map((s) => text(s).trim()) : []);
     const last = i === phases.length - 1;
-    for (const [key, needs, words] of [["onTime", "days", "its days"], ["onCount", "count", "its count"], ["onFact", "until", "its resource rule"]] as const) {
+    for (const [key, needs, words] of [["onTime", "days", "its days"], ["onCount", "count", "its count"], ["onFact", "until", "its fact of the game"]] as const) {
       const v = p[key];
       if (!given(v)) continue;
       if (!last) add(`${at}.${key}`, where, "only the last phase gives an outcome");

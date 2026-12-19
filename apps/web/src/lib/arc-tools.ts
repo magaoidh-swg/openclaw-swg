@@ -235,7 +235,7 @@ function addPhase(draft: LoreDraft, args: Args, lists: ArcLists): Built<LoreDraf
   });
   const next = withArc(draft, rest, gives(phaseAdded(phases, phase, at)));
   const where = `Phase ${at + 1}`;
-  const planets = strangePlanets(lists, [where, phase.until?.planet], ...(phase.world ?? []).map((change, n): [string, unknown] => [`${where}, world change ${n + 1}`, change.planet]));
+  const planets = strangePlanets(lists, [where, phase.until?.kind === "resource" ? phase.until.planet : undefined], ...(phase.world ?? []).map((change, n): [string, unknown] => [`${where}, world change ${n + 1}`, change.planet]));
   return done(next, [...planets, ...rules(draft, next, lists, { whole: under(`data.phases.${at}`) })], "phase", `Added phase ${at + 1}: ${brief(phase.title)}.`);
 }
 
@@ -261,7 +261,7 @@ function changePhase(draft: LoreDraft, args: Args, lists: ArcLists): Built<LoreD
   if (problems.length || typeof i === "string" || typeof out === "string") return refused(...problems);
   const patch = { ...pick(args, given), ...Object.fromEntries(out.map((name) => [name, undefined])) } as Partial<ArcPhase>;
   const next = withArc(draft, rest, gives(phaseChanged(phases, i, patch)));
-  const planets = strangePlanets(lists, [`Phase ${i + 1}`, patch.until?.planet]);
+  const planets = strangePlanets(lists, [`Phase ${i + 1}`, patch.until?.kind === "resource" ? patch.until.planet : undefined]);
   return done(next, [...planets, ...rules(draft, next, lists, { changed: under(`data.phases.${i}`) })], "phase", `Changed phase ${i + 1}: ${phaseWords([...given, ...out])}.`);
 }
 

@@ -9,12 +9,14 @@
 import { arcPlanet, headlineFrom, newsPeople, postNews, type NewsFact, type NewsOptions } from "./news.js";
 import { CONTENT_ID, type ArcRun, type Content, type Store } from "./store.js";
 import { checkWorld, type WorldSpec } from "./world.js";
-import { check, RESOURCE_DAYS_MAX, sentence, type Condition, type Facts } from "./conditions.js";
+import { check, RESOURCE_DAYS_MAX, sentence, WAR_SHARE_MIN, WAR_SIDES, warNow, type Condition, type Facts } from "./conditions.js";
 
-/** A phase's `until`: a resource type is gone, or has N days left (packages/core/conditions.ts, kind resource). */
+/** A phase's `until` (and a theme's): a fact of the game. A resource type is gone or has N days left, or a side holds a war region (packages/core/conditions.ts). */
+export type UntilCondition = Extract<Condition, { kind: "resource" | "war" }>;
 export type ResourceCondition = Extract<Condition, { kind: "resource" }>;
-/** The facts a phase's `until` is checked against: the resource report's newest reading. */
-export type ResourceFacts = Pick<Facts, "resource" | "resourceRead">;
+export type WarCondition = Extract<Condition, { kind: "war" }>;
+/** The facts an `until` is checked against: the resource report's newest reading, and the war score as the service last read it. */
+export type GameFacts = Pick<Facts, "resource" | "resourceRead" | "war">;
 
 /** A resource type's name as the game makes it, or the slot of a pattern it is filled from. */
 const UNTIL_TYPE = /^(?:[A-Za-z0-9_]{1,60}|\{type\})$/;
@@ -22,12 +24,15 @@ const UNTIL_PLANET = /^(?:[a-z][a-z0-9_]{1,31}|\{planet\})$/;
 /** The same two without a pattern's slot: what a filled arc holds (the form's rules and the draft's schema: content-form.ts). */
 export const RESOURCE_TYPE = /^[A-Za-z0-9_]{1,60}$/;
 export const RESOURCE_PLANET = /^[a-z][a-z0-9_]{1,31}$/;
+/** A war score category, as the game names a region: gcw_region_tatooine_9 (the bridge's own shape). */
+export const WAR_REGION = /^[a-z0-9_]{3,64}$/;
 
 /** A phase's `until`, checked. Throws ArcProblem naming what is wrong. */
-export function checkUntil(raw: unknown, what: string): ResourceCondition {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem(`${what}: {kind: "resource", type, planet?, days?}, such as {kind: "resource", type: "Oxaxis"}`);
+export function checkUntil(raw: unknown, what: string): UntilCondition {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem(`${what}: {kind: "resource", type, planet?, days?} or {kind: "war", region, side, share?}, such as {kind: "resource", type: "Oxaxis"}`);
   const r = raw as Record<string, unknown>;
-  if (r.kind !== "resource") throw new ArcProblem(`${what} kind: resource (a resource type is gone, or has a few days left)`);
+  if (r.kind === "war") return checkWar(r, what);
+  if (r.kind !== "resource") throw new ArcProblem(`${what} kind: resource (a resource type is gone, or has a few days left) or war (a side holds a war region)`);
   if (typeof r.type !== "string" || !UNTIL_TYPE.test(r.type.trim())) throw new ArcProblem(`${what} type: a resource type's name as the resource report gives it, such as Oxaxis`);
   const out: ResourceCondition = { kind: "resource", type: r.type.trim() };
   if (r.planet !== undefined && r.planet !== null && r.planet !== "") {
@@ -42,8 +47,30 @@ export function checkUntil(raw: unknown, what: string): ResourceCondition {
   return out;
 }
 
+/** A war `until` (#499): the region, the side, and the least share (51 to 100; left out: more than half). */
+function checkWar(r: Record<string, unknown>, what: string): WarCondition {
+  const extra = Object.keys(r).filter((k) => !["kind", "region", "side", "share"].includes(k));
+  if (extra.length) throw new ArcProblem(`${what}: a war rule takes region, side and share only, not ${extra.join(", ")}`);
+  if (typeof r.region !== "string" || !WAR_REGION.test(r.region.trim().toLowerCase())) throw new ArcProblem(`${what} region: a war region as the game's score names it, such as gcw_region_tatooine_9`);
+  const side = typeof r.side === "string" ? r.side.trim().toLowerCase() : r.side;
+  if (!(WAR_SIDES as readonly unknown[]).includes(side)) throw new ArcProblem(`${what} side: imperial or rebel, the side that holds the region`);
+  const out: WarCondition = { kind: "war", region: r.region.trim().toLowerCase(), side: side as WarCondition["side"] };
+  if (r.share !== undefined && r.share !== null && r.share !== "") {
+    const share = typeof r.share === "string" && /^\d+$/.test(r.share.trim()) ? Number(r.share) : r.share;
+    if (typeof share !== "number" || !Number.isInteger(share) || share < WAR_SHARE_MIN || share > 100) throw new ArcProblem(`${what} share: the least share of the region's score the side holds, a whole number from ${WAR_SHARE_MIN} to 100; leave it out for "more than half"`);
+    out.share = share;
+  }
+  return out;
+}
+
 /** Why a phase ended on its `until`: the sentence, and the reading it was seen in. */
-export const untilWhy = (c: ResourceCondition, facts: ResourceFacts | undefined): string => `${sentence(c)}${facts?.resourceRead ? ` (the resource report read ${facts.resourceRead.slice(0, 16)}Z)` : ""}`;
+export const untilWhy = (c: UntilCondition, facts: GameFacts | undefined): string => {
+  if (c.kind === "war") {
+    const read = facts?.war?.(c.region)?.read;
+    return `${sentence(c)}${read ? ` (the war score read ${read.slice(0, 16)}Z)` : ""}`;
+  }
+  return `${sentence(c)}${facts?.resourceRead ? ` (the resource report read ${facts.resourceRead.slice(0, 16)}Z)` : ""}`;
+};
 
 export const ARC_PHASES_MAX = 12;
 export const ARC_PHASE_TITLE_MAX = 80;
@@ -88,8 +115,8 @@ export interface ArcPhase {
   onTime?: string;
   /** The last phase of an arc that names outcomes: the outcome it gives when its count is reached. */
   onCount?: string;
-  /** The phase ends when this fact of the game is true: a resource type is gone, or has N days left (packages/core/conditions.ts). */
-  until?: ResourceCondition;
+  /** The phase ends when this fact of the game is true: a resource type is gone or has N days left, or a side holds a war region (packages/core/conditions.ts). */
+  until?: UntilCondition;
   /** The last phase of an arc that names outcomes: the outcome it gives when it ends on its `until`. */
   onFact?: string;
   /**
@@ -330,7 +357,7 @@ export function phaseEnds(run: ArcRun, phases: readonly ArcPhase[]): number | un
 export const beforeLeastDays = (run: ArcRun, phase: ArcPhase, now: number): boolean => phase.atLeastDays !== undefined && now - Date.parse(run.phaseStarted) < phase.atLeastDays * DAY_MS;
 
 /** Whether the current phase is over at `now`, and why. */
-export function phaseOver(run: ArcRun, phases: readonly ArcPhase[], now: number, facts?: ResourceFacts): "time" | "count" | "fact" | undefined {
+export function phaseOver(run: ArcRun, phases: readonly ArcPhase[], now: number, facts?: GameFacts): "time" | "count" | "fact" | undefined {
   if (run.state !== "running") return undefined;
   const phase = phases[run.phase];
   if (!phase) return undefined;
@@ -343,7 +370,7 @@ export function phaseOver(run: ArcRun, phases: readonly ArcPhase[], now: number,
 }
 
 /** One line on where a run stands: "phase 2 of 3 "The raids": 12 of 30 raiders defeated, 2 d left". */
-export function standing(run: ArcRun, phases: readonly ArcPhase[], now: number): string {
+export function standing(run: ArcRun, phases: readonly ArcPhase[], now: number, facts?: GameFacts): string {
   if (run.state === "ended" || run.state === "cancelled") return run.state;
   const phase = phases[run.phase];
   if (!phase) return run.state;
@@ -362,7 +389,8 @@ export function standing(run: ArcRun, phases: readonly ArcPhase[], now: number):
             : `${Math.max(1, Math.round(left / 60_000))} min left`,
     );
   }
-  if (phase.until) parts.push(`until ${sentence(phase.until)}`);
+  // a war rule says who holds the region now, as the service last read it (#499): the page and the agent see the same
+  if (phase.until) parts.push(`until ${sentence(phase.until)}${phase.until.kind === "war" && facts ? ` (now: ${warNow(phase.until.region, facts)})` : ""}`);
   if (!parts.length && run.state === "running") parts.push("ends when it is advanced");
   return `${run.state === "suspended" ? "SUSPENDED, " : ""}phase ${run.phase + 1} of ${phases.length} "${phase.title}"${parts.length ? `: ${parts.join(", ")}` : ""}`;
 }
@@ -465,7 +493,7 @@ export async function queuePayouts(store: Store, arc: Content, run: ArcRun, phas
  * The clock's tick: every running arc whose phase is over moves on. An arc whose content is no
  * longer in the lore (ended or archived by a person, or gone) is ended with it. Returns what moved.
  */
-export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions, facts?: ResourceFacts): Promise<ArcMove[]> {
+export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions, facts?: GameFacts): Promise<ArcMove[]> {
   const now = new Date(nowMs).toISOString();
   const moves: ArcMove[] = [];
   for (const first of await store.listArcRuns(["running"])) {

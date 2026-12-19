@@ -61,8 +61,8 @@ export interface ArcPhase {
   /** The last phase of an arc that names outcomes: the outcome it gives when its days run out, and when its count is reached. */
   onTime?: string;
   onCount?: string;
-  /** The phase ends when a resource type is gone, or has days left or fewer (#172). */
-  until?: { kind: "resource"; type: string; planet?: string; days?: number };
+  /** The phase ends when a resource type is gone or has days left or fewer (#172), or when a side holds a war region (#499). */
+  until?: { kind: "resource"; type: string; planet?: string; days?: number } | { kind: "war"; region: string; side: "imperial" | "rebel"; share?: number };
   /** The last phase of an arc that names outcomes: the outcome it gives when it ends on its until. */
   onFact?: string;
   /** The approved playable stories of the lore that belong to the phase, by id (#497). */

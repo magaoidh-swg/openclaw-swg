@@ -1164,7 +1164,7 @@ flowchart TD
 | Who paused a run (a person, Stop everything, a rule) | `arc_run.suspended_by` (migration 20). A run paused before it has none, and is treated as a person's pause: never resumed by a rule |
 | Since when players have been online for an armed arc | `arc_schedule.met_since` (migration 20): a restart keeps the count |
 | Since when a running arc's hold rule has held, or its players are back | The key-value table, `arcs:hold_since:<arc>`: a restart keeps the count |
-| Whether the schedule is on, held, and how many at once | The table `setting`: `arcSchedule`, `arcsAtOnce`, `arcs:schedule_held` |
+| Whether the schedule is on, held, how many at once, and whether the service shows the bar of a phase's last hour | The table `setting`: `arcSchedule`, `arcsAtOnce`, `arcs:schedule_held`, `arcPhaseBar` |
 | When the schedule last ran | The key-value table, `arcs:schedule_ran`: a date that fell after it is late |
 | What it would wait for, for an arc not on the roadmap | Nowhere: worked out from the rows on each read |
 | The Roadmap page's bars, estimates and conflicts | Nowhere: worked out from the rows on each read (`packages/core/roadmap.ts`) |
@@ -1897,7 +1897,47 @@ stateDiagram-v2
 | What survives a restart of the service? | The bar: it is the game's, and the game closes it at zero with the service down |
 | What survives a logout or a restart of the game? | Nothing: the game drops a player's windows at logout. The caller shows it again at the next login with `elapsed` worked out from its own deadline, and sends nothing once the deadline has passed. The tool's description tells the agent so |
 | On an older bridge? | Refused before anything is sent, naming both versions |
-| *Not built yet* | The service showing a bar by itself (an arc phase's last hour, a story step with its own time): issue #396 |
+| Does the service show one by itself? | Yes: the last hour of a phase that ends by `days`, below |
+
+#### The bar of a phase's last hour, shown by the service
+
+The service shows the bar by itself in the last hour of a running phase that ends by `days`, to the
+characters of that phase's ledger who are online (issue #396; the domain model's decision D6,
+[domain.md](domain.md)). No story step has a time of its own, so a phase's end is the one time it shows.
+One setting switches it on: **Settings, "Arcs on the roadmap", "The countdown bar in a phase's last
+hour"** (`arcPhaseBar`, off unless a person switches it on). The code is `drivers/swg-source/phasebar.ts`;
+`gm.ts` calls it from the clock, at a login and a logout, and at the graceful stop.
+
+```mermaid
+flowchart TD
+    clock["the clock, every minute (gm.clock)"] --> on{"setting on?"}
+    on -- no --> closeall["close every bar the service opened"]
+    on -- yes --> win["the running phases that end by days,<br/>in their last hour (phaseEnds)"]
+    win --> stale{"a bar whose phase is not in its last hour any more?"}
+    stale -- "it ended early: count, fact, advance, cancel, pause" --> close["timer_close page=&lt;its page&gt;"]
+    stale -- "its time ran out" --> forget["forget it: the game closed it at zero"]
+    win --> online["who is online: ONE read for everyone"]
+    online --> ledger["the ledger of each window's phase (the store)"]
+    ledger --> each{"online, in the ledger, and no bar of ours?"}
+    each -- yes --> decide{"the roles' per-call decision:<br/>a turn the clock started about them"}
+    decide -- refused --> skip["not shown, and not asked again in this window"]
+    decide -- allowed --> show["narrate how=timer, seconds 3600,<br/>elapsed = the part of the hour gone"]
+    login["the game's login event"] --> again["forget the old bar (gone with the logout),<br/>show it again if a window holds them"]
+    logout["the game's logout event"] --> drop["forget it"]
+    stop["SIGTERM / SIGINT (stop.ts)"] --> closestop["close every bar the service opened, by the deadline, beside the news"]
+```
+
+| Question | Answer |
+|---|---|
+| Who sees it? | The characters of the phase's ledger (`participation` for that arc and phase) who are online. Nobody else: a player online who is not in the ledger is sent nothing |
+| What does it say? | "<arc title>: <phase title> ends in", then the seconds left as the client draws them. The whole time is the hour; `elapsed` is the part of the hour already gone |
+| Never twice? | The service keeps, in memory, the page each player's bar has, and shows none to a player who has one. A login (also the game's login on a planet change) forgets it and shows it again; the game closes the open bar before it opens a new one, so a player never has two |
+| When is it closed? | At zero, by the game itself. Sooner, at the next minute of the clock after the phase ended another way (its count, its fact, an advance, a cancel, a pause), or the setting went off: `timer_close` with the bar's own page. At a graceful stop of the service, every bar it opened |
+| Who decides each show? | The Game master's per-call decision (`refusal` in `roles.ts`), as a call of a turn the clock started about that character: it acts on them alone, as storytelling (`story`), and is not a player's request. A refused show is written to the log and not asked again in that window |
+| What does it cost? | Per minute: the running arcs and each window's ledger from the store, and one read of who is online while a window is open. Never a call per player to ask who is online; one `narrate` per player who gets a bar, once |
+| What survives a restart of the service? | Nothing of the service's: who has a bar is memory only. After a graceful stop there are none open. After a crash the bars count on in the game; the first minute after the start shows each again, and the game closes the old one first |
+| What survives a logout or a restart of the game? | Nothing: the game drops the windows. A login in the hour shows it again |
+| On an older bridge? | Nothing is shown: `narrate how=timer` is refused before anything is sent, and the clock goes on |
 
 ### Who holds a war region
 
@@ -1911,7 +1951,42 @@ in `CLASSES`, and a read in `changes.ts`), and goes to any game server.
 | Where does the score come from? | From the raw score the game keeps on the Tatooine planet object, read in the call, not from the master guild's cached figure ([the protocol](gm-bridge-protocol.md#gcw_status-who-holds-a-war-region-bridge-9-not-in-a-game-yet-issue-499)) |
 | What survives a restart? | The score is the game's and the game saves it. The service keeps nothing |
 | An answer it does not know? | Refused with the game's words, never guessed at |
-| *Not built yet* | A phase or a theme that ends when a region passes a share, and the region in the situation report: issue #499 |
+| Can a phase or a theme end on it? | Yes: a fact of the game, below |
+
+#### A fact of the game: who holds a war region
+
+A phase's `until` and a theme's `schedule.until` can name who holds a war region (issue #499), beside a
+resource type (#172): `{kind: "war", region, side, share?}`. It is true when `side` holds at least
+`share` percent of the region's score (51 to 100), or more than half when no share is given. A phase
+ends on it (and the next phase starts); the last phase of an arc that names outcomes ends with its
+`onFact` outcome on it: the arc branches on the war. A theme is out of force while it is true. One
+condition kind serves both (`war` in `packages/core/conditions.ts`).
+
+The service reads the score itself, through `world action=gcw_status region=<category>`, and keeps it
+(`drivers/swg-source/warfacts.ts`): a condition reads the cache, never the game.
+
+```mermaid
+sequenceDiagram
+    participant C as the clock, a page, an agent's tool
+    participant F as arcFacts (gm.ts)
+    participant W as the war cache (warfacts.ts)
+    participant G as the game (bridge 9)
+    C->>F: the facts of this moment
+    F->>W: facts(): refresh the wanted regions that are due (waits 3 s at most)
+    W->>G: world action=gcw_status region=R (one read a region in 5 minutes)
+    G-->>W: region=R imperial=62 points=1834, or imperial=unknown
+    W-->>F: war(region) → the answer and when it was read
+    F-->>C: check(until) → true, false, or not known
+    Note over C: not known never moves a phase or a theme
+```
+
+| Question | Answer |
+|---|---|
+| How often is the game read? | A region at most once in five minutes (`WAR_READ_MS`), however many phases, themes, pages and players there are; a failed read is tried again after a minute. Only regions a condition asked about in the last 30 minutes are read, at most 24 in one refresh. The cost is the number of regions the lore names, never the number of players |
+| When is it not known? | Before its first read (the first minute after a condition is written or the service starts), when the read failed, when the answer is older than 15 minutes, when the bridge is older than 9, and when the game holds under one point for the region (the bridge's `unknown`; the engine would say 50). Not known is never true: the phase waits, and the theme is not in force |
+| Where is it seen? | The arc's standing on the Arcs page, in `arc action=list` and the situation report: "until the Empire holds gcw_region_tatooine_9 (now: Imperial 62%, Rebel 38% (read ... UTC))". The arc's log says what ended a phase, with the read's time. The form picks the region from the game's war score table, by planet |
+| Is the region checked? | On save, against the game's war score table (the region picker's list); a region it does not list is refused. When the table cannot be read, it is taken as written |
+| What survives a restart? | The score is the game's. The cache is memory: after a restart the first check is not known, and the next minute's is read |
 
 ### A waypoint for a character
 

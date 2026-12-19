@@ -4,7 +4,8 @@
  *
  * A condition is met, not met, or unknown. **Unknown is never taken for true**: an arc waits rather
  * than start on a guess (zones follow the same rule). The clock gathers the facts; this file only
- * reads them, so the same answer is given to the clock, the arc's page and the roadmap.
+ * reads them, so the same answer is given to the clock, the arc's page and the roadmap. Two are facts of the game the
+ * service reads: a resource type (the resource report) and who holds a war region (the war score, read and cached).
  *
  * No I/O here.
  */
@@ -20,6 +21,23 @@ export const RESOURCE_DAYS_MAX = 21;
 
 /** What the resource report's newest reading says of one type: its planets and days left. `null`: the reading does not have it (it is gone). */
 export type ResourceFact = { name: string; planets: readonly string[]; daysLeft: number } | null;
+
+/** The sides of the war a condition can name (#499). */
+export const WAR_SIDES = ["imperial", "rebel"] as const;
+export type WarSide = (typeof WAR_SIDES)[number];
+/** The least share a war condition may name, in percent: below it a side does not hold a region. */
+export const WAR_SHARE_MIN = 51;
+
+/**
+ * Who holds a war region, as the game's score said it at one read (#499; `world action=gcw_status`). `imperial` is the
+ * Imperial share in percent (the Rebel share is 100 minus it); undefined when the game holds under one point for the
+ * region, which the engine would call 50 and this server calls not known. `read`: when it was read (ISO).
+ */
+export interface WarFact {
+  imperial?: number;
+  points: number;
+  read: string;
+}
 
 /** How another arc's run stands, as a condition reads it. */
 export interface RunFact {
@@ -49,6 +67,11 @@ export interface Facts {
   resource?: (type: string) => ResourceFact | undefined;
   /** When that reading was made (ISO), for the sentence that says why something moved. */
   resourceRead?: string;
+  /**
+   * Who holds a war region (#499), from the service's cache of the game's score (drivers/swg-source/warfacts.ts).
+   * Undefined, or no function: it has not been read, or could not be: the condition is not known.
+   */
+  war?: (region: string) => WarFact | undefined;
 }
 
 export type Condition =
@@ -63,7 +86,9 @@ export type Condition =
   | { kind: "ends_with_event"; event: string }
   | { kind: "hold"; playersBelow: number; minutes: number }
   // a resource type is gone (from a planet, or from every planet), or, with days, has that many days left or fewer (#172)
-  | { kind: "resource"; type: string; planet?: string; days?: number };
+  | { kind: "resource"; type: string; planet?: string; days?: number }
+  // a side holds a war region: more than half of its score, or at least `share` percent (#499)
+  | { kind: "war"; region: string; side: WarSide; share?: number };
 
 export type Verdict = { met: true } | { met: false; why: string } | { met: "unknown"; why: string };
 
@@ -162,7 +187,26 @@ export function check(c: Condition, f: Facts): Verdict {
       if (!live || (c.days !== undefined && fact.daysLeft <= c.days)) return { met: true };
       return { met: false, why: `${fact.name} is live${c.planet ? ` on ${c.planet}` : ` on ${fact.planets.join(", ")}`}, with about ${Math.round(fact.daysLeft * 10) / 10} days left` };
     }
+    case "war": {
+      const fact = f.war?.(c.region);
+      // a region that was not read, could not be, or holds under one point: nobody knows who holds it, and nothing moves
+      if (fact === undefined) return { met: "unknown", why: `who holds ${c.region} has not been read from the game` };
+      if (fact.imperial === undefined) return { met: "unknown", why: `the game holds no score for ${c.region} (under one point in all, read ${dateWords(fact.read)})` };
+      const share = c.side === "imperial" ? fact.imperial : 100 - fact.imperial;
+      return share >= (c.share ?? WAR_SHARE_MIN) ? { met: true } : { met: false, why: `${sideWords(c.side)} ${c.side === "imperial" ? "has" : "have"} ${share}% of ${c.region} (read ${dateWords(fact.read)})` };
+    }
   }
+}
+
+/** "the Empire", "the Rebels". */
+const sideWords = (side: WarSide) => (side === "imperial" ? "the Empire" : "the Rebels");
+
+/** Who holds a war region, in words, as the cache read it: "Imperial 62%, Rebel 38% (read 2027-01-02 10:00 UTC)", or why it is not known. */
+export function warNow(region: string, f: Pick<Facts, "war">): string {
+  const fact = f.war?.(region);
+  if (fact === undefined) return `who holds ${region} is not known yet: it has not been read from the game`;
+  if (fact.imperial === undefined) return `the game holds no score for ${region} (read ${dateWords(fact.read)}): not known`;
+  return `Imperial ${fact.imperial}%, Rebel ${100 - fact.imperial}% (read ${dateWords(fact.read)})`;
 }
 
 /** "at least 3", "at most 20", "3 to 20". */
@@ -199,5 +243,7 @@ export function sentence(c: Condition, f: Pick<Facts, "titles"> = {}): string {
       return `it stands still while fewer than ${plural(c.playersBelow, "character")} are online for ${plural(c.minutes, "minute")}`;
     case "resource":
       return c.days === undefined ? `${c.type} is gone${c.planet ? ` from ${c.planet}` : ""}` : `${c.type} has ${plural(c.days, "day")} left${c.planet ? ` on ${c.planet}` : ""} or fewer`;
+    case "war":
+      return c.share === undefined ? `${sideWords(c.side)} ${c.side === "imperial" ? "holds" : "hold"} ${c.region}` : `${sideWords(c.side)} ${c.side === "imperial" ? "holds" : "hold"} at least ${c.share}% of ${c.region}`;
   }
 }
