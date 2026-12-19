@@ -31,6 +31,7 @@ import {
 import type { ToolGroup } from "../../packages/core/agent-tools.js";
 import { changesSomething } from "./changes.js";
 import { CRATE_REFUSAL, isResourceCrate, RESOURCE_CRATE_FOLDER } from "../../packages/core/resources.js";
+import { PROP_TEMPLATE, PROP_TEMPLATE_PATTERN } from "./bridge.js";
 import { workingObjects } from "./templates.js";
 import { SYSTEM_PROMPT } from "./guides.generated.js";
 import { SUPPORT_ALONE, SUPPORT_ALONE_RULES, SUPPORT_MAY } from "../../packages/core/support-alone.js";
@@ -429,7 +430,7 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
       heal: "request", revive: "request", warp: "request", clearbuffs: "request", revoke_skills: "request", kill: "request", freeze: "request", unfreeze: "request", invulnerable: "request", vulnerable: "request",
     },
   },
-  grant: { arg: "kind", values: { static_item: "request", template: "request", credits: "request", skill: "request", xp: "request", buff: "request", badge: "request", frog: "request" } },
+  grant: { arg: "action", values: { give: "request", clear_unsettled: "others" }, absent: "request" },
   spawn: "request",
   collection: { arg: "action", values: { status: "read", slot: "read", add: "request" } },
   badge: { arg: "action", values: { has: "read", grant: "request", revoke: "request" } },
@@ -447,9 +448,10 @@ export const CLASSES: Readonly<Record<string, ClassSpec>> = {
  */
 export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   logs: ["source"],
-  catalog: ["kind"],
+  catalog: ["kind", "use"],
   lore: ["kind", "planet"],
   guide: ["topic"],
+  grant: ["kind"],
   quest: ["state"],
   faction: ["faction", "status"],
   player: ["planet", "color"],
@@ -472,7 +474,7 @@ const promisesReward = (args: Record<string, unknown>): boolean =>
  * for something the character will do (a quest of the game granted, a quest written with a reward).
  */
 export function gives(tool: string, args: Record<string, unknown>): boolean | "earned" {
-  if (tool === "grant") return true;
+  if (tool === "grant") return args.action !== "clear_unsettled";
   // a direct advance may complete the last task, and the game pays the quest's experience and its rewards (#543)
   if (tool === "chronicle" && args.action === "advance") return true;
   if (tool === "quest") return args.action === "grant" ? "earned" : args.action === "complete" || args.action === "signal";
@@ -543,7 +545,14 @@ export const BOOK: RoleBook = {
     if (tool === "grant" && role.name !== DEVELOPER.name && isResourceCrate(args)) return `${CRATE_REFUSAL}: a template under ${RESOURCE_CRATE_FOLDER} is a crate of a resource, and no approval changes that`;
     // A working object (a terminal, anything that banks, sells, gives, builds characters, travels, crafts or grants)
     // works for whoever reaches it, with nothing recorded: only the developer places or gives one (issue #267).
-    if (role.name !== DEVELOPER.name) {
+    if (tool === "grant" && args.action === "clear_unsettled" && role.name !== DEVELOPER.name) return "only the developer's mode can clear an unsettled grant";
+    if (tool === "prop" && typeof args.template === "string" && args.template.trim() && !PROP_TEMPLATE_PATTERN.test(args.template.trim())) {
+      return "template: a server object template under object/static/ or object/tangible/, ending in .iff";
+    }
+    const fitName = tool === "grant" && (args.kind === "template" || args.kind === "static_item") ? args.name
+      : tool === "world" && args.action === "place" && args.kind === "object" ? args.template
+      : tool === "prop" ? (typeof args.template === "string" ? args.template.trim() : "") || PROP_TEMPLATE : undefined;
+    if (role.name !== DEVELOPER.name && (!ctx.objectFitRefusal || fitName === undefined)) {
       const working = await workingObjects(tool, args, ctx.templateClass?.bind(ctx), signal);
       if (working) return working;
     }
@@ -566,6 +575,9 @@ export const BOOK: RoleBook = {
       const known = await Promise.resolve(ctx.questItem?.(name, signal)).catch(() => undefined);
       if (known === undefined) return `the support role gives quest items only, and the game's quest tables cannot be read now to check ${name}: nothing was given`;
       if (!known) return `the support role gives quest items only: no ground quest's task puts ${name} into the inventory or asks the player to hand it in (a reward, or something found in the world, is not a quest item; catalog kind=quest_item shows a quest's items), and no approval changes that`;
+    }
+    if (role.name !== DEVELOPER.name && typeof fitName === "string" && fitName.trim()) {
+      return ctx.objectFitRefusal?.(fitName, tool === "grant" ? "give" : "place", signal);
     }
     return undefined;
   },

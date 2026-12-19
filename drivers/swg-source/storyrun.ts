@@ -213,6 +213,9 @@ export interface Placed {
   text: string;
   ok?: boolean;
   objects: readonly string[];
+  /** The bridge's request id, and its result's detail (#557: a grant's count of what it made). */
+  id?: string;
+  detail?: string;
 }
 
 /**

@@ -129,28 +129,26 @@ describe("before a tool sends anything", () => {
 describe("what each tool names", () => {
   const of = (tool: string, p: Record<string, unknown>) => TOOL_NAMES[tool]?.(p);
 
-  it("a grant names by its kind; credits and a frog name nothing", () => {
-    expect(of("grant", { kind: "static_item", name: "item_a" })).toEqual([{ kind: "item", name: "item_a" }]);
+  it("the name guard checks the non-object grant kinds; fit checks the object kinds", () => {
+    expect(of("grant", { kind: "static_item", name: "item_a" })).toEqual([]);
     expect(of("grant", { kind: "buff", name: "b" })).toEqual([{ kind: "buff", name: "b" }]);
     expect(of("grant", { kind: "skill", name: "s" })).toEqual([{ kind: "skill", name: "s" }]);
     expect(of("grant", { kind: "xp", name: "combat_general", count: 5 })).toEqual([{ kind: "xp", name: "combat_general" }]);
-    expect(of("grant", { kind: "template", name: "object/tangible/x.iff" })).toEqual([{ kind: "template", name: "object/tangible/x.iff" }]);
+    expect(of("grant", { kind: "template", name: "object/tangible/x.iff" })).toEqual([]);
     expect(of("grant", { kind: "credits", count: 5 })).toEqual([]);
     expect(of("grant", { kind: "frog" })).toEqual([]);
     expect(of("grant", { kind: "nonsense", name: "x" })).toEqual([]);
   });
 
-  it("a scene, a spawn and a world change name a creature; an object and a prop a template", () => {
+  it("the name guard checks creatures and portraits; fit checks world objects and props", () => {
     expect(of("scene", { mobile: "thug" })).toEqual([{ kind: "creature", name: "thug" }]);
     expect(of("spawn", { mobile: " thug " })).toEqual([{ kind: "creature", name: "thug" }]);
     expect(of("spawn", { mobile: 7 })).toEqual([]);
     expect(of("world", { action: "place", kind: "npc", mobile: "noble", mood: "npc_sitting_chair" })).toEqual([{ kind: "creature", name: "noble" }]);
-    expect(of("world", { action: "place", kind: "object", template: "object/static/x.iff" })).toEqual([{ kind: "template", name: "object/static/x.iff" }]);
+    expect(of("world", { action: "place", kind: "object", template: "object/static/x.iff" })).toEqual([]);
     expect(of("world", { action: "list" })).toEqual([]);
     expect(of("world", {})).toEqual([]);
-    expect(of("prop", { name: "A crate" })).toEqual([]);
-    expect(of("prop", { template: "object/tangible/container/loot/loot_crate.iff" })).toEqual([]);
-    expect(of("prop", { template: "object/tangible/x.iff" })).toEqual([{ kind: "template", name: "object/tangible/x.iff" }]);
+    expect(TOOL_NAMES.prop).toBeUndefined();
     expect(of("narrate", { how: "comm", portrait: "object/mobile/x.iff" })).toEqual([{ kind: "template", name: "object/mobile/x.iff" }]);
     expect(of("narrate", { how: "mail", text: "x" })).toEqual([]);
   });

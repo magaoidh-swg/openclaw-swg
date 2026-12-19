@@ -1581,6 +1581,74 @@ flowchart TD
     K --> H
 ```
 
+### What fits a use and a place (#557)
+
+A name that resolves can still be the wrong thing to place or give: a working terminal, a datapad's control
+device, a crate only staff can move, a point in a player's house. `catalog kind=fit` answers four questions for one
+name and one use, and says why at each step. World objects, props and grants use these same decisions. The rules are
+`packages/core/fit.ts` (no I/O); the reads are `drivers/swg-source/fit.ts`; the design input is
+[How the service can learn what fits](../proposals/game-systems-and-hooks.md#how-the-service-can-learn-what-fits).
+
+| Step | What is read | A no, or not known |
+|---|---|---|
+| name | The compiled template the game loads (`data/…/x.iff`, and its time as the build), or the static item's `master_item.tab` row and the compiled table | No source and no compiled file: no. A source with no compiled file: not known |
+| factory | The shape of the name: a world object (`object/static/`, `object/tangible/`), another template (in an inventory), a static item (its factory), a datapad object (`object/intangible/`), a creature, a structure | A datapad object, a creature or a structure: no. A game system makes it with its owner and state, which the service cannot rebuild |
+| use | What the template does (`templateClass`), its chain's `moveFlags` (who may move it), `noTrade`; for a static item its unique, level and skill columns and the no-trade tables | To place: working, or not a world object. To give a template: a terminal or an object only staff can move (`MF_gm`). To give a static item: a working template. An unread template or missing move flags for a bare template give an unknown answer |
+| place | The place check, the building whose bounds reach the point, the planet's region table, the player cities' halls on the remembered map, and how far a city reaches (`city_rank.tab`) | Under water or too steep, inside a player's building (`object/building/player/`, `faction_perk/`), within the widest city radius of a player city's hall, in a `storytellerblocked` region: no. A region table, a map or a city table that could not be read: not known |
+| read-back | What the service checks after it made the object | A world object: `world action=check` on its planet. A gift: the count the game made and the inventory |
+
+A step that is not known refuses: the answer is `not known: refused` with the reason, never a guess. A city of the
+game's own (a region with `municipal` set) is no player's, and a prop stands in its streets as its decorations do.
+
+```mermaid
+flowchart TD
+    A["catalog kind=fit query=name use=place or give at=planet x z"] --> B["name: compiled template or item row"]
+    B --> C["factory: by the shape of the name"]
+    C --> D["use: scripts, type, moveFlags, noTrade"]
+    D --> E{"use=place and a point given?"}
+    E -- yes --> F["place: check, player building, region, player city"]
+    E -- no --> G["read-back: how arrival is checked"]
+    F --> G
+    G --> H{"every step yes?"}
+    H -- yes --> I["allowed"]
+    H -- "a no" --> J["refused, with the step and its reason"]
+    H -- "a not known" --> K["not known: refused, with the reason"]
+```
+
+**The same rules where things are made.**
+
+- World objects and props require a yes at the requested point. A world object moved to clear a player structure
+  also needs a yes at its final point. A prop beside a character uses a checked outdoor point two metres from
+  where the game reported them. A point in or within the collision bounds of a player's building, a player city,
+  or a blocked region is refused. Bridge 9 sends only the last 40 characters of a building's name, so the check
+  recognizes shortened house names and refuses when the shortened name leaves ownership unclear.
+- The service reads the planet's map and region table on demand. The map reader uses the bridge's eval setting.
+  Unavailable or incomplete data produces the same refusal as the catalog. World NPCs and lairs also check their
+  final anchor point. The scene and spawn bridge verbs choose creature positions around a player themselves,
+  so their scattered points cannot be checked in advance. Actor commands direct creatures already in the game.
+- Manual grants, quest rewards and arc payouts check a static item's template or bare template from the game's
+  files. An unread use is refused. The developer's mode can override the object restrictions in a manual call.
+- The store claims each grant before dispatch, using its player, kind, name and amount. The request and its budget
+  reservation survive a restart. A repeated call reads a late result, settles the original gift and sends nothing.
+  When the result stays unknown, the claim stays open and appears on Given and in `history`. The developer can
+  use `grant action=clear_unsettled player=<name> request=<id>` to read the visible inventory, see matching items
+  and clear the claim. That action releases the reservation and never sends a gift.
+- `world action=check` reads back a world object on the planet that made it. A grant records the count the game
+  made and checks the returned ids against the first 60 inventory entries. A partial batch reports the remainder.
+
+**What needs a bridge verb.** A read of one object's cell, exact position, template and owner tag after it is
+placed, and of `getCityAtLocation` and `isInStorytellerBlockedRegion` at a point on its planet's game server, need
+a read-only verb that bridge 9 does not have: a `world action=read oids=<id>` answering `scene`, `cell`, `x y z`,
+`template` and the `gm_world` tag, and the place verb answering the city id and the blocked region of each point.
+Until then the player city is judged from the planet's map and the widest city radius, and the blocked region from
+the region table.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The unsettled grants (`grant:unsettled:<player>:<kind>:<name>:<count>` in the store's key-value table) and the promised gifts. What was read of templates and tables is kept ten minutes in memory and read again |
+| And a restart or a new build of the game? | Each answer names the compiled file and its time, so a new build shows. What is kept in memory is read again within ten minutes |
+| What does it cost? | A few short commands in the cluster container (`stat`, `cat`, `awk`) per name, kept ten minutes, and the place check of one point |
+
 ### A name is checked before anything is sent
 
 A tool that names something of the game (a creature, an item, a relic, a quest) used to find out
