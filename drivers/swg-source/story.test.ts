@@ -71,6 +71,7 @@ import { formProblems, stillNeeded, strayDetails } from "../../apps/web/src/lib/
 import { notSuggestedAnswer, suggestedAnswer, suggestField, suggestFieldTool, suggestionGone, suggestionShown, suggestionUsed, type Suggestion, type Suggestions } from "../../apps/web/src/lib/suggest.ts";
 import { applied, didAnswer, refusedAnswer, refusedLine, setAnswer, setFields, setFieldsTool, setLine, standIn, type FormCheck } from "../../apps/web/src/lib/form-tools.ts";
 import { CURRENT as LOG_CURRENT, GOD_MINUTE as LOG_GOD_MINUTE, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
+import { planStepsAt } from "../../packages/core/located.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 let tick = NOW;
@@ -3957,8 +3958,12 @@ describe("places checked against the game", () => {
 
     const saved = await server.gm.draft(backRoom({ x: -5219, z: 4169 }, { x: -4903, z: 4100 }));
     expect(saved).toContain("So was the place of every scene and thing to find, on a planet that runs.");
-    // the same check stands behind the web application's save
-    expect(await server.gm.checkStory(backRoom({ x: -5200, z: 4150 }, { x: -4903, z: 4100 }).data as never)).toHaveLength(1);
+    // the same check stands behind the web application's save, with the step whose place it is (#590)
+    const bad = backRoom({ x: -5200, z: 4150 }, { x: -4903, z: 4100 }).data;
+    expect(await server.gm.checkStory(bad as never)).toHaveLength(1);
+    const at = await server.gm.checkStoryAt(bad as never);
+    const scene = planStepsAt(bad as never).find(({ step }) => step.title === "Vess");
+    expect(at.map((p) => p.at)).toEqual([[scene?.at]]);
   });
 
   it("an arc that puts something inside a building is refused as a draft", async () => {
@@ -9153,7 +9158,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
     expect(taken).toContain(`a save now would be refused, for what the form lacked before this call. Set it if the person asked for it; otherwise it is theirs to fill in.\n- ${said}`);
     // the save says the same sentence, and nothing was written
     const refused = await save("the-fence-0001");
-    expect([refused.status, await refused.json()]).toEqual([400, { error: said }]);
+    expect([refused.status, await refused.json()]).toMatchObject([400, { error: said }]);
     expect(await store.getContent("the-fence-0001")).toMatchObject({ version: 1, data: JSON.stringify(held) });
     // the person presses "Take out owes", having written what it said into what the character knows
     types({ ...form().draft, data: dataOf({ mobile: "criminal", knows: ["Owes a smuggler."] }) });

@@ -1992,6 +1992,20 @@ describe("zones", () => {
     expect(zones.zones.map((z: { zone: string; state: string }) => `${z.zone} ${z.state}`)).toEqual(["dantooine off", "naboo unknown", "tatooine unknown"]);
   });
 
+  it("a refused save says, beside its sentence, the part of the story each problem is about (#590)", async () => {
+    const { post } = await serve();
+    const pick = (label: string, more: Record<string, unknown>) => ({ label, ...more });
+    const plan = { quests: [{ title: "Q", text: "x", steps: [{ kind: "go", title: "There", text: "x", planet: "naboo", x: 1, z: 2, place: "The lake" }, { kind: "go", title: "", text: "x", planet: "naboo", x: 1, z: 2, place: "The lake" }], choose: [pick("A", { kind: "credits", count: 5 }), pick("B", { kind: "gold" })] }] };
+    const refused = await post("content", { kind: "story", title: "The Lake", summary: "S", text: "X", data: plan });
+    expect(refused.status).toBe(400);
+    const body = (await refused.json()) as { error: string; located: Array<{ text: string; at: Array<Array<string | number>> }> };
+    expect(body.error).toContain("quest 1 choose 2 kind");
+    expect(body.located.map((p) => p.at)).toEqual([[["quests", 0, "steps", 1]], [["quests", 0, "choose", 1]]]);
+    // the check a form asks while a person types says the same
+    const checked = (await (await post("content/check", { kind: "story", title: "The Lake", summary: "S", text: "X", data: plan })).json()) as { located: Array<{ at: unknown[] }> };
+    expect(checked.located.map((p) => p.at)).toEqual([[["quests", 0, "steps", 1]], [["quests", 0, "choose", 1]]]);
+  });
+
   it("a story that needs a zone which was switched off since it was saved is not approved, with the reason", async () => {
     const problems: string[] = [];
     const { store, post } = await serve({ verifyStory: async () => problems });

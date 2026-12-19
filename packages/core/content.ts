@@ -7,6 +7,7 @@ import { ArcProblem, checkAudience, checkOutcomes, checkPhases } from "./arc.js"
 import { checkSchedule } from "./schedule.js";
 import { checkWhen, WhenProblem, type Window } from "./when.js";
 import { checkPlan, PlanProblem } from "./plan.js";
+import { located, type Located } from "./located.js";
 import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
 import { checkHeadline, NewsProblem } from "./news.js";
@@ -52,7 +53,15 @@ export function configSettingTold(lore: readonly Content[]): boolean {
   return !lore.some((c) => c.kind === "setting" && (c.state === "approved" || c.state === "active") && !c.scope?.planets.length);
 }
 
-export class ContentProblem extends Error {}
+export class ContentProblem extends Error {
+  constructor(
+    message: string,
+    /** Each problem with the part of a story or an arc it is about (#590); none when the sentence is the whole of it. */
+    readonly located: Located[] = [],
+  ) {
+    super(message);
+  }
+}
 
 /**
  * A field in `data` that the entry's kind does not have (#494). It is the last thing checkContent asks, and the one
@@ -164,7 +173,7 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
         checkAudience(JSON.parse(data));
       }
     } catch (e) {
-      if (e instanceof ArcProblem) throw new ContentProblem(e.message);
+      if (e instanceof ArcProblem) throw new ContentProblem(e.message, [located(e.message, e.at)]);
       throw e;
     }
   }
@@ -173,7 +182,7 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
       // stored as checked: defaults filled in, numbers as numbers
       data = JSON.stringify(checkPlan(JSON.parse(data)));
     } catch (e) {
-      if (e instanceof PlanProblem) throw new ContentProblem(`the story is not complete. ${e.message}`);
+      if (e instanceof PlanProblem) throw new ContentProblem(`the story is not complete. ${e.message}`, e.located);
       throw e;
     }
   }

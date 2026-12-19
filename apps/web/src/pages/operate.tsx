@@ -1,6 +1,6 @@
 // What the operator does from the web application: run a tool, undo a change, act on a story or a
 // character. Every action is a tool call: the same guards, and the same activity log, as an agent's.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { DataList, DataTable, type Column, type ListSort } from "@/components/data-table";
@@ -12,6 +12,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Group } from "@/components/schema-form";
+import { PartsTelling } from "@/components/parts";
+import { NOTHING_TOLD, told as toldAfter, wordsWhere, type PartsTold } from "@/lib/parts";
+import { revealParts } from "@/lib/parts-state";
 import { api, type Change, type Mode, type Story, type Tool, type ToolRun } from "@/lib/api";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { when } from "@/lib/format";
@@ -477,11 +480,16 @@ export function ToolPage() {
   const [run, setRun] = useState<ToolRun & { ms: number }>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  // A refusal opens the rows of the form's lists it names (#590): read from its words, since a tool answers in a
+  // sentence. One that names no row opens every list, so nothing it is about stays folded.
+  const [told, setTold] = useState<PartsTold>(NOTHING_TOLD);
+  const formRoot = useRef<HTMLDivElement>(null);
   const modes = useModeList();
   useEffect(() => {
     setValues({});
     setRun(undefined);
     setProblem("");
+    setTold(NOTHING_TOLD);
   }, [name]);
   if (!tools) return null;
   const tool = tools.tools.find((t) => t.name === name);
@@ -493,8 +501,14 @@ export function ToolPage() {
     );
   }
   const form = formOf(tool);
+  const refused = (why: string) => {
+    const wheres = wordsWhere(why, values);
+    setTold((last) => (wheres.length ? toldAfter(last, [wheres], { refused: true }) : toldAfter(last, [], { all: true })));
+    revealParts(wheres, formRoot.current);
+  };
   const submit = async () => {
     setProblem("");
+    if (told.refused || told.all) setTold((last) => toldAfter(last, []));
     const sent = tidy(values);
     const args = isRecord(sent) ? sent : {};
     setBusy(true);
@@ -502,8 +516,11 @@ export function ToolPage() {
     try {
       const done = await api.runTool(tool.name, args);
       setRun({ ...done, ms: Math.round(performance.now() - started) });
+      if (done.isError) refused(done.text);
     } catch (e) {
-      setProblem(e instanceof Error ? e.message : String(e));
+      const why = e instanceof Error ? e.message : String(e);
+      setProblem(why);
+      refused(why);
     }
     setBusy(false);
   };
@@ -534,7 +551,11 @@ export function ToolPage() {
           <Card>
             <CardContent className="flex flex-col gap-4">
               {Object.keys(form.properties ?? {}).length ? (
-                <Group key={tool.name} id="arg" spec={form} value={values} onChange={(v) => setValues(isRecord(v) ? v : {})} />
+                <div ref={formRoot}>
+                  <PartsTelling told={told}>
+                    <Group key={tool.name} id="arg" spec={form} value={values} onChange={(v) => setValues(isRecord(v) ? v : {})} />
+                  </PartsTelling>
+                </div>
               ) : (
                 <p className="text-sm text-muted-foreground">It takes no arguments.</p>
               )}

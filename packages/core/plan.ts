@@ -15,6 +15,7 @@
 // (drivers/swg-source/storyrun.ts).
 import { aboveTable, LEVEL_MAX, rewardGifts, rewardTable, type GiftOption } from "./budget.js";
 import { WORLD_CAST } from "./world.js";
+import { answerAt, textsOf, type Located, type PartPath } from "./located.js";
 
 export const PLAN_QUESTS_MAX = 5;
 /** Steps in one quest. A scene takes two journal tasks (the way there, and the scene), so ten steps always fit the game's twelve. */
@@ -208,8 +209,14 @@ export interface Plan {
 }
 
 export class PlanProblem extends Error {
-  constructor(readonly problems: string[]) {
+  /** Each problem with the part of the story it is about (#590), in the order of `problems`. */
+  readonly located: Located[];
+  constructor(
+    readonly problems: string[],
+    located?: Located[],
+  ) {
     super(problems.length === 1 ? (problems[0] ?? "") : `${problems.length} things are wrong:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+    this.located = located ?? problems.map((p) => ({ text: p, at: [] }));
   }
 }
 
@@ -219,8 +226,23 @@ export class PlanProblem extends Error {
  */
 export function checkPlan(data: unknown): Plan {
   const problems: string[] = [];
+  // Where each part is (#590): every name a problem starts with ("quest 1 step 2") is kept with its path in the data,
+  // so a problem carries the path of the innermost part it names.
+  const paths = new Map<string, PartPath>();
+  const part = (where: string, at: PartPath): string => {
+    paths.set(where, at);
+    return where;
+  };
+  const pathOf = (what: string): PartPath[] => {
+    let best = "";
+    for (const where of paths.keys()) if (where.length > best.length && what.startsWith(where) && !/[0-9]/.test(what.charAt(where.length))) best = where;
+    const at = paths.get(best);
+    return at ? [at] : [];
+  };
+  const found: Located[] = [];
   const bad = (what: string): undefined => {
     problems.push(what);
+    found.push({ text: what, at: pathOf(what) });
     return undefined;
   };
   const obj = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
@@ -282,14 +304,14 @@ export function checkPlan(data: unknown): Plan {
     place: line(r.place, `${what} place (the waypoint's name in the journal)`, PLACE_MAX),
   });
 
-  const readRewards = (rawRewards: unknown, of: string, rewards: PlanReward[]): void => {
+  const readRewards = (rawRewards: unknown, of: string, ofAt: PartPath, rewards: PlanReward[]): void => {
     if (!given(rawRewards)) return;
     if (!Array.isArray(rawRewards) || rawRewards.length > PLAN_REWARDS_MAX) {
       bad(`${of} rewards: a list of up to ${PLAN_REWARDS_MAX}, each {kind, name, count}`);
       return;
     }
     rawRewards.forEach((rawReward, ri) => {
-      const r = `${of} reward ${ri + 1}`;
+      const r = part(`${of} reward ${ri + 1}`, [...ofAt, "rewards", ri]);
       const reward = obj(rawReward);
       if (!reward) return bad(`${r}: an object with kind, and name or count`);
       only(reward, r, "reward");
@@ -313,7 +335,7 @@ export function checkPlan(data: unknown): Plan {
   };
 
   /** A reward with a choice: 2 to 8 rewards, each with the line the player picks it by, and each checked as a reward is. */
-  const readChoose = (raw: unknown, of: string): PlanPick[] | undefined => {
+  const readChoose = (raw: unknown, of: string, ofAt: PartPath): PlanPick[] | undefined => {
     if (!given(raw)) return undefined;
     if (!Array.isArray(raw) || raw.length < PLAN_PICKS_MIN || raw.length > PLAN_PICKS_MAX) {
       bad(`${of} choose: a list of ${PLAN_PICKS_MIN} to ${PLAN_PICKS_MAX} rewards the player picks one of, each {label, kind, name, count}`);
@@ -321,7 +343,7 @@ export function checkPlan(data: unknown): Plan {
     }
     const picks: PlanPick[] = [];
     raw.forEach((rawPick, pi) => {
-      const r = `${of} choose ${pi + 1}`;
+      const r = part(`${of} choose ${pi + 1}`, [...ofAt, "choose", pi]);
       const pick = obj(rawPick);
       if (!pick) return bad(`${r}: an object with label, kind, and name or count`);
       only(pick, r, "pick");
@@ -343,10 +365,12 @@ export function checkPlan(data: unknown): Plan {
   if (given(root.by)) plan.by = named(root.by, "by", PERSON, "whose name the quests carry in the journal: letters, 2 to 31 characters");
   if (given(root.level)) plan.level = whole(root.level, "level (the level the story is written for)", 1, LEVEL_MAX);
   if (!Array.isArray(root.quests) || root.quests.length < 1 || root.quests.length > PLAN_QUESTS_MAX) {
-    throw new PlanProblem([...problems, `quests: a list of 1 to ${PLAN_QUESTS_MAX} quests, played one after the other`]);
+    const all = `quests: a list of 1 to ${PLAN_QUESTS_MAX} quests, played one after the other`;
+    throw new PlanProblem([...problems, all], [...found, { text: all, at: [] }]);
   }
   root.quests.forEach((rawQuest, qi) => {
-    const q = `quest ${qi + 1}`;
+    const qAt: PartPath = ["quests", qi];
+    const q = part(`quest ${qi + 1}`, qAt);
     const quest = obj(rawQuest);
     if (!quest) return bad(`${q}: an object with title, text and steps`);
     only(quest, q, "quest");
@@ -354,8 +378,9 @@ export function checkPlan(data: unknown): Plan {
     if (!Array.isArray(quest.steps) || quest.steps.length < 1 || quest.steps.length > PLAN_STEPS_MAX) {
       bad(`${q} steps: a list of 1 to ${PLAN_STEPS_MAX} steps, played in order`);
     } else {
-      const readSteps = (raws: unknown[], of: string, steps: PlanStep[], inBranch: boolean): void => raws.forEach((rawStep, si) => {
-        const s = `${of} step ${si + 1}`;
+      const readSteps = (raws: unknown[], of: string, ofAt: PartPath, steps: PlanStep[], inBranch: boolean): void => raws.forEach((rawStep, si) => {
+        const sAt: PartPath = [...ofAt, "steps", si];
+        const s = part(`${of} step ${si + 1}`, sAt);
         const step = obj(rawStep);
         if (!step) return bad(`${s}: an object with kind, title and text`);
         if (typeof step.kind !== "string" || !(PLAN_STEP_KINDS as readonly string[]).includes(step.kind)) return bad(`${s} kind must be one of ${PLAN_STEP_KINDS.join(", ")}`);
@@ -420,7 +445,7 @@ export function checkPlan(data: unknown): Plan {
               bad(`${s} cast: a list of 1 to ${PLAN_CAST_MAX} groups of characters, each {id, creature or cast, name, count}`);
             } else {
               step.cast.forEach((rawCast, ci) => {
-                const c = `${s} cast ${ci + 1}`;
+                const c = part(`${s} cast ${ci + 1}`, [...sAt, "cast", ci]);
                 const one = obj(rawCast);
                 if (!one) return bad(`${c}: an object with id, and creature or cast`);
                 only(one, c, "cast");
@@ -458,7 +483,7 @@ export function checkPlan(data: unknown): Plan {
             const rawBeats = Array.isArray(step.beats) ? step.beats : [];
             if (rawBeats.length > PLAN_BEATS_MAX) bad(`${s} beats: at most ${PLAN_BEATS_MAX}`);
             rawBeats.slice(0, PLAN_BEATS_MAX).forEach((rawBeat, bi) => {
-              const b = `${s} beat ${bi + 1}`;
+              const b = part(`${s} beat ${bi + 1}`, [...sAt, "beats", bi]);
               const beat = obj(rawBeat);
               if (!beat) return bad(`${b}: one of {actor, say}, {actor, emote}, {narrate}, {wait}, {ambush}`);
               only(beat, b, "beat");
@@ -496,7 +521,8 @@ export function checkPlan(data: unknown): Plan {
               bad(`${s} options: a list of ${PLAN_OPTIONS_MIN} to ${PLAN_OPTIONS_MAX} answers, each {label, steps}`);
             } else {
               step.options.forEach((rawOption, oi) => {
-                const o = `${s} option ${oi + 1}`;
+                const oAt: PartPath = [...sAt, "options", oi];
+                const o = part(`${s} option ${oi + 1}`, oAt);
                 const option = obj(rawOption);
                 if (!option) return bad(`${o}: an object with label, and the steps that follow it`);
                 only(option, o, "option");
@@ -508,12 +534,12 @@ export function checkPlan(data: unknown): Plan {
                 if (given(option.text)) made.text = block(option.text, `${o} text (what the journal says the branch is)`, QUEST_TEXT_MAX);
                 if (given(option.steps)) {
                   if (!Array.isArray(option.steps) || option.steps.length > PLAN_STEPS_MAX) bad(`${o} steps: a list of up to ${PLAN_STEPS_MAX} steps, played in order after this answer (none: the story goes straight on)`);
-                  else readSteps(option.steps, o, made.steps, true);
+                  else readSteps(option.steps, o, oAt, made.steps, true);
                 }
                 const branchTasks = made.steps.reduce((n, x) => n + (x.kind === "scene" ? 2 : 1), 0);
                 if (branchTasks > PLAN_TASKS_MAX) bad(`${o}: its steps need ${branchTasks} journal tasks and the game allows ${PLAN_TASKS_MAX} (a scene takes two)`);
-                readRewards(option.rewards, o, made.rewards);
-                const choose = readChoose(option.choose, o);
+                readRewards(option.rewards, o, oAt, made.rewards);
+                const choose = readChoose(option.choose, o, oAt);
                 if (choose) made.choose = choose;
                 if ((made.rewards.length || choose) && !made.steps.length) bad(`${o}: rewards are paid when the branch's steps are done, and it has none. Put the reward on the quest, or give the branch a step`);
                 options.push(made);
@@ -524,7 +550,7 @@ export function checkPlan(data: unknown): Plan {
           }
         }
       });
-      readSteps(quest.steps, q, out.steps, false);
+      readSteps(quest.steps, q, qAt, out.steps, false);
     }
     const tasks = out.steps.reduce((n, step) => n + (step.kind === "scene" ? 2 : 1), 0);
     if (tasks > PLAN_TASKS_MAX) bad(`${q}: its steps need ${tasks} journal tasks and the game allows ${PLAN_TASKS_MAX} (a scene takes two): move some steps to another quest`);
@@ -532,12 +558,12 @@ export function checkPlan(data: unknown): Plan {
     if (choiceAt >= 0 && choiceAt !== out.steps.length - 1) {
       bad(`${q} step ${choiceAt + 1}: a choice is the last step of its quest. The game fixes a quest's tasks when it is written, so what follows an answer is a branch (the option's steps), and what follows every branch is the next quest of the plan: move the steps after the choice there`);
     }
-    readRewards(quest.rewards, q, out.rewards);
-    const choose = readChoose(quest.choose, q);
+    readRewards(quest.rewards, q, qAt, out.rewards);
+    const choose = readChoose(quest.choose, q, qAt);
     if (choose) out.choose = choose;
     plan.quests.push(out);
   });
-  if (problems.length) throw new PlanProblem(problems);
+  if (problems.length) throw new PlanProblem(problems, found);
   return plan;
 }
 
@@ -556,15 +582,25 @@ function paysAbove(what: string, pays: { rewards: PlanReward[]; choose?: PlanPic
  * What a plan pays above the reward table for the level it is written for, one sentence for each quest or branch that
  * does; none when it names no level (the table of the character it is started for still holds) or pays inside it.
  */
-export function planRewardProblems(plan: Plan): string[] {
-  if (plan.level === undefined) return [];
-  const limit = rewardTable(plan.level);
-  const out: string[] = [];
+export const planRewardProblems = (plan: Plan): string[] => textsOf(planRewardLocated(plan));
+
+/** What a quest or an answer of a plan pays above a table, each with the quest's or the answer's path (#590). */
+function paysAboveAt(plan: Plan, limit: ReturnType<typeof rewardTable>): Located[] {
+  const out: Located[] = [];
   plan.quests.forEach((quest, qi) => {
-    out.push(...paysAbove(`quest ${qi + 1} ("${quest.title}")`, quest, limit));
-    choiceOf(quest)?.options.forEach((option, oi) => out.push(...paysAbove(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, option, limit)));
+    for (const text of paysAbove(`quest ${qi + 1} ("${quest.title}")`, quest, limit)) out.push({ text, at: [["quests", qi]] });
+    choiceOf(quest)?.options.forEach((option, oi) => {
+      const at = answerAt(plan, qi, oi);
+      for (const text of paysAbove(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, option, limit)) out.push({ text, at: at ? [at] : [] });
+    });
   });
-  return out.map((line) => `${line}: lower the reward, or the story's level if it is written for higher`);
+  return out;
+}
+
+/** `planRewardProblems`, each with the part of the story that pays it. */
+export function planRewardLocated(plan: Plan): Located[] {
+  if (plan.level === undefined) return [];
+  return paysAboveAt(plan, rewardTable(plan.level)).map((p) => ({ ...p, text: `${p.text}: lower the reward, or the story's level if it is written for higher` }));
 }
 
 /**
@@ -572,15 +608,12 @@ export function planRewardProblems(plan: Plan): string[] {
  * could be started for a character of any level, so what it may pay without naming one is what every level may be
  * paid. Asked when a draft is saved, not when an approved story starts: then the table of the character holds.
  */
-export function unlevelledRewardProblems(plan: Plan): string[] {
+export const unlevelledRewardProblems = (plan: Plan): string[] => textsOf(unlevelledRewardLocated(plan));
+
+/** `unlevelledRewardProblems`, each with the part of the story that pays it. */
+export function unlevelledRewardLocated(plan: Plan): Located[] {
   if (plan.level !== undefined) return [];
-  const limit = rewardTable(1);
-  const out: string[] = [];
-  plan.quests.forEach((quest, qi) => {
-    out.push(...paysAbove(`quest ${qi + 1} ("${quest.title}")`, quest, limit));
-    choiceOf(quest)?.options.forEach((option, oi) => out.push(...paysAbove(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, option, limit)));
-  });
-  return out.map((line) => `${line}. The story names no level, so it is held to the table for level 1, the lowest: give the level it is written for as data.level (beside quests), or lower the reward`);
+  return paysAboveAt(plan, rewardTable(1)).map((p) => ({ ...p, text: `${p.text}. The story names no level, so it is held to the table for level 1, the lowest: give the level it is written for as data.level (beside quests), or lower the reward` }));
 }
 
 /** What a plan names that must exist in the game: a driver looks each one up. */

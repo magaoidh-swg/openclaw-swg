@@ -181,6 +181,19 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   - **the parts of one record a person writes**, read in their written order: an arc's phases, a story's steps, the
     arc form's reward table (`lore-arc.tsx`, #465);
   - **a short summary read at once**: a budget card.
+- **The parts of a story or an arc fold** (#590): one component, `Part` and `PartsBar` in
+  `apps/web/src/components/parts.tsx`, with its state in `useParts` (`apps/web/src/lib/parts-state.ts`) and its rules
+  and words in `apps/web/src/lib/parts.ts` (tested in `packages/web/parts.test.ts`). Every list of groups drawn from a
+  schema folds by itself (`Rows` in `schema-form.tsx`); a list drawn by hand (the arc form's phases, the arc page's
+  phases, a story's outline) calls `useParts(count, one)` and draws each row as a `Part` with a `PartLine` from the
+  data it holds, never a field made up for the line. A part is named as the service names it (`quest 2 step 3`,
+  `phase 1`): a form tells its lists what to open with `PartsTelling` (a refused save, the Writer's problems,
+  `changedParts` of what the Writer set), and a list inside a part reads where it is from the part around it. A
+  refusal of a story or an arc carries the path of each problem's part (`located`, `packages/core/located.ts`):
+  a new check of a story or an arc gives one beside its sentence; the page reads words (`wordsWhere`) only for a
+  refusal that has none (a tool's, the Writer's). Rows are keyed by `parts.key(i)`, never by index. A
+  folded part's body stays drawn (`hidden`), so its fields and its own lists keep their state; a browser test reads a
+  part's button by `[data-part='…'] > div:first-child > button`, since its body holds the buttons of the parts inside it.
   Anything that grows with use or with the game's traffic is never one of these: it is the shared table.
 - The rules (what the address holds, filtering, sorting, the page) are `apps/web/src/lib/table.ts`, tested in
   `packages/web/table.test.ts`. To try a list with many rows and no game, put made-up rows into a SQLite file
