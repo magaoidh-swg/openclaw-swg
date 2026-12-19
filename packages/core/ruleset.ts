@@ -24,11 +24,12 @@ export const RULESET_WORDS: Record<Ruleset, { label: string; means: string }> = 
 };
 
 /**
- * What no profile lifts, Developer included: the Rules page lists it on the Developer card. Held by
- * packages/core/roles.ts (`asker`, packages/core/turns.ts) and each driver's guard of its protected
- * characters, never by a switch.
+ * What no profile lifts, Developer included: the Rules page lists it on the Developer card. Held by each driver's
+ * guard of its protected characters and by the gift keeper (packages/core/gifts.ts), never by a switch. That an agent
+ * asked by a player acts on that player only is the switch `forOthers` (#510): every profile holds it, and a Custom
+ * ruleset a person chose may lift it for the team or for everyone.
  */
-export const ALWAYS_HELD: readonly string[] = ["An agent asked by a player acts on that player only", "A change to a protected character waits for a person"];
+export const ALWAYS_HELD: readonly string[] = ["A change to a protected character waits for a person", "Everything given is recorded"];
 
 /**
  * One value of a switch: what it is called, what it means for this server, and one short phrase for
@@ -72,17 +73,45 @@ export interface SwitchDef {
 /** The switches, in the order the Rules page shows them. */
 export const SWITCHES = [
   {
-    id: "sandbox",
-    title: "Who may use the Sandbox",
+    id: "forSelf",
+    title: "What a player may ask for themselves",
     group: "answers",
-    what: "The Sandbox does what the one who asks asks, for them: move me, heal me, give me. This is the widest a name bound to it may be; a name's own setting may be narrower.",
+    what: "A request a player makes of the Game master for their own character: move me, heal me, give me this, spawn these around me. Its stories, scenes and quests are not requests, and this does not hold them.",
     values: [
-      { value: "nobody", label: "Nobody", means: "No name answers for the Sandbox. A tell to one is refused and its sender is told why.", refuses: "The Sandbox, for anyone" },
-      { value: "team", label: "The team", means: "A Sandbox name may answer the game's admins, or the characters it lists, and nobody else.", allows: "The Sandbox, for the team" },
-      { value: "everyone", label: "Everyone", means: "A Sandbox name may answer every player: any player may ask it for things for themselves, inside the caps and the budgets.", allows: "The Sandbox, for every player" },
+      { value: "nobody", label: "Nobody", means: "The Game master does no request for anyone; it still tells stories. A request is refused, and the agent is told this rule.", refuses: "Requests for oneself" },
+      { value: "team", label: "The team", means: "A member of the team (an admin of the game, or a character a name for the team lets in) may ask for themselves; any other player's request is refused.", allows: "Requests for oneself, from the team" },
+      { value: "everyone", label: "Everyone", means: "Any player may ask for themselves, inside the caps and the budgets.", allows: "Requests for oneself, from every player" },
     ],
-    whenRefused: "The player is told the name is not available on this server, once in ten minutes; the Tells page shows it refused.",
-    heldWhere: "Where a player's tell is sent to a name, and where a name is saved.",
+    whenRefused: "The agent is told which rule refused the request, and tells the player. Nothing waits for approval.",
+    heldWhere: "On every call of an agent in a turn a player started, and where a name of an agent that does nothing but requests is saved or told.",
+    held: true,
+  },
+  {
+    id: "forOthers",
+    title: "What a player may ask that touches another player",
+    group: "answers",
+    what: "A call in a player's turn that names another character: move them, heal them, give them something, tell them something.",
+    values: [
+      { value: "nobody", label: "Nobody", means: "An agent asked by a player acts on that player only: a call that names anyone else is refused.", refuses: "Requests that touch another player" },
+      { value: "team", label: "The team", means: "A member of the team may ask for something that touches another player; any other player is refused.", allows: "Requests that touch another player, from the team" },
+      { value: "everyone", label: "Everyone", means: "Any player may ask for something that touches another player. A protected character still waits for a person.", allows: "Requests that touch another player, from every player" },
+    ],
+    whenRefused: "The agent is told which rule refused the call, and tells the player. Nothing waits for approval.",
+    heldWhere: "On every call of an agent in a turn a player started.",
+    held: true,
+  },
+  {
+    id: "forWorld",
+    title: "What a player may ask that touches everyone",
+    group: "answers",
+    what: "A call in a player's turn that changes the world for every player: an arc started, counted or ended, a world change, a headline, the login message.",
+    values: [
+      { value: "nobody", label: "Nobody", means: "No turn a player started changes the world. An arc still runs by its schedule, and a person still does it in the web application.", refuses: "Requests that touch everyone" },
+      { value: "team", label: "The team", means: "A member of the team may ask for a change to the world; any other player is refused.", allows: "Requests that touch everyone, from the team" },
+      { value: "everyone", label: "Everyone", means: "Any player's turn may ask for it. What touches everyone still waits for a person as the approvals say.", allows: "Requests that touch everyone, from every player" },
+    ],
+    whenRefused: "The agent is told which rule refused the call, and tells the player. Nothing waits for approval.",
+    heldWhere: "On every call of an agent in a turn a player started.",
     held: true,
   },
   {
@@ -197,28 +226,32 @@ export type Switches = { [K in (typeof SWITCHES)[number] as K["id"]]: K["values"
 export const SWITCH_IDS: readonly SwitchId[] = SWITCHES.map((s) => s.id);
 
 /** What Official sets. */
-export const OFFICIAL: Switches = { sandbox: "nobody", askedGifts: "never", byHand: "held", adminLevel: "no", agentGives: "earned", caps: "held", code: "test", rehearsals: "off", testList: "held" };
+export const OFFICIAL: Switches = { forSelf: "nobody", forOthers: "nobody", forWorld: "everyone", askedGifts: "never", byHand: "held", adminLevel: "no", agentGives: "earned", caps: "held", code: "test", rehearsals: "off", testList: "held" };
 /**
- * What Relaxed sets (#426): a small private server, or testing. The team may ask the Sandbox, gifts are
- * given when asked, a person's grant is free and a draft may be rehearsed; the Sandbox is not for every
- * player and the Developer key changes test characters only.
+ * What Relaxed sets (#426): a small private server, or testing. The team may ask the Game master for things for
+ * themselves, gifts are given when asked, a person's grant is free and a draft may be rehearsed; other players may not
+ * ask for themselves, and the Developer key changes test characters only.
  */
-export const RELAXED: Switches = { sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "test", rehearsals: "on", testList: "free" };
-/** What Developer sets: every switch at its loosest, the reward caps and the budgets off. */
-export const DEVELOPER: Switches = { sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "off", code: "on", rehearsals: "on", testList: "free" };
+export const RELAXED: Switches = { forSelf: "team", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "test", rehearsals: "on", testList: "free" };
 /**
- * How a server behaved before rulesets: the Sandbox (the staff mode) for the team, gifts when asked,
+ * What Developer sets: every switch at its loosest, the reward caps and the budgets off, but for one: an agent asked by
+ * a player acts on that player only (`forOthers`), as it always did under Developer. Only a Custom ruleset a person
+ * chose lets a player's turn touch another player.
+ */
+export const DEVELOPER: Switches = { forSelf: "everyone", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "off", code: "on", rehearsals: "on", testList: "free" };
+/**
+ * How a server behaved before rulesets: requests for oneself (the Sandbox's, merged into the Game master in #510) for the team, gifts when asked,
  * a person's grant free, the admin level counts, everything an agent's tools give, code on,
  * the caps and budgets held, rehearsals off (there were none), the test list as any setting. A running server is upgraded to
  * Custom with these (store migration 35), never to another profile by itself.
  */
-export const AS_BEFORE: Switches = { sandbox: "team", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "off", testList: "free" };
+export const AS_BEFORE: Switches = { forSelf: "team", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "off", testList: "free" };
 
 /**
  * What the profile named Relaxed set until 0.49, with the caps held as they then always were: store migration 43
  * writes exactly these as a Custom ruleset for a server that had saved it, so its upgrade changes nothing.
  */
-export const RELAXED_BEFORE: Switches = { sandbox: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "on", testList: "free" };
+export const RELAXED_BEFORE: Switches = { forSelf: "everyone", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "on", testList: "free" };
 
 /** Are gifts held to the reward caps and the budgets? Asked by every place that cuts, parks or refuses for one. */
 export const capsHeld = (now: Pick<RulesetNow, "switches"> | undefined): boolean => now?.switches.caps !== "off";
@@ -243,12 +276,12 @@ export const RENAMED_KEY = `${RULESET_KEY}.was`;
 
 /**
  * `relaxed` in the configuration (SWG_MCP_RULESET, or `ruleset` in the settings file) names today's Relaxed (#426).
- * Until 0.49 the name set every switch to its loosest; today's is stricter in two switches (the Sandbox for the team,
+ * Until 0.49 the name set every switch to its loosest; today's is stricter in two switches (requests for oneself from the team,
  * the Developer key on test characters only) and looser in none, so a server is never opened by the name. The service
  * says so in its log at the start, and the Rules page while the configuration is the source.
  */
 export const CONFIGURED_RELAXED_NOTE =
-  "The configuration says relaxed (SWG_MCP_RULESET). Up to version 0.49 that name unlocked everything; it now names the Relaxed profile: the Sandbox for the team, and the Developer key on test characters only. The profile with everything unlocked is developer.";
+  "The configuration says relaxed (SWG_MCP_RULESET). Up to version 0.49 that name unlocked everything; it now names the Relaxed profile: requests for oneself from the team alone, and the Developer key on test characters only. The profile with everything unlocked is developer.";
 
 /** What to say about the configuration's ruleset name, when the name changed its meaning; undefined for every other. */
 export const configuredNote = (ruleset: unknown): string | undefined => (typeof ruleset === "string" && ruleset.trim().toLowerCase() === "relaxed" ? CONFIGURED_RELAXED_NOTE : undefined);
@@ -291,7 +324,7 @@ export interface SettingRow {
 }
 
 /** The switches of a Custom ruleset: each given value, else Official's. */
-function customOf(given: (id: SwitchId) => unknown): Switches {
+function customOf(given: (id: string) => unknown): Switches {
   const out = { ...OFFICIAL } as Record<SwitchId, string>;
   for (const id of SWITCH_IDS) {
     const v = given(id);
@@ -325,13 +358,13 @@ export function rulesetFrom(saved: Readonly<Record<string, SettingRow>>, config:
   const row = saved[RULESET_KEY];
   if (row && isRuleset(row.value)) {
     const ruleset = row.value;
-    const switches = ruleset === "custom" ? customOf((id) => saved[switchKey(id)]?.value) : PRESETS[ruleset];
+    const switches = ruleset === "custom" ? customOf((id) => saved[`${RULESET_KEY}.${id}`]?.value) : PRESETS[ruleset];
     const was = saved[RENAMED_KEY];
     const renamed = ruleset === "custom" && was?.by === UPGRADE_BY ? { renamedFrom: was.value } : {};
     return { ruleset, switches, from: "saved", by: row.by, at: row.updated, ...configured, ...renamed };
   }
   if (config.ruleset) {
-    const switches = config.ruleset === "custom" ? customOf((id) => config.rules?.[id]) : PRESETS[config.ruleset];
+    const switches = config.ruleset === "custom" ? customOf((id) => (config.rules as Readonly<Record<string, string>> | undefined)?.[id]) : PRESETS[config.ruleset];
     return { ruleset: config.ruleset, switches, from: "configuration", ...configured };
   }
   return { ruleset: "official", switches: OFFICIAL, from: "unset" };

@@ -184,7 +184,7 @@ export function chronicleRefs(p: Record<string, unknown>, depth = 0): NameRef[] 
     // the targets the story runner uses for the tasks it completes itself are not creatures
     if (task.find !== true && target && !RUNNER_TARGETS.has(target)) refs.push({ kind: "creature", name: target });
   }
-  refs.push(...rewardRefs(p.rewards));
+  refs.push(...rewardRefs(p.rewards), ...rewardRefs(p.choose));
   const then = record(p.then);
   if (then && depth < 8) refs.push(...chronicleRefs(then, depth + 1));
   return refs;

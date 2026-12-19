@@ -907,7 +907,9 @@ if (url) {
           const value = ["relaxed", "official", undefined][i];
           if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
           await s0.close();
-          await admin.query(`delete from ${schema}.schema_migration where id = 43`);
+          // a store from before #426 has neither 43 nor 47 (#510), which writes 43's switch sandbox out as today's
+          await admin.query(`delete from ${schema}.schema_migration where id in (43, 47)`);
+          await admin.query(`alter table ${schema}.turn drop column asked`);
           // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
           expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44)`)).rows.map((r) => Number(r.id))).toEqual([44]);
           const s = await openStore({ databaseUrl: at(schema) });
@@ -915,6 +917,38 @@ if (url) {
           if (value === "relaxed") await expectRenamed(s);
           else if (value) await expectNotRenamed(s, value);
           else expect(await s.settings()).toEqual({});
+          await s.close();
+        }
+      } finally {
+        for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+
+  describe("migration 47 on PostgreSQL", () => {
+    it("merges the Sandbox into the Game Master: every name and access list kept, the switch written out, nothing looser (#510)", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const cases = [{}, { sandboxOff: true }, { core3: true }] as const;
+      const schemas = cases.map((_, i) => `sb_${i}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
+      const at = (schema: string) => {
+        const there = new URL(url);
+        there.searchParams.set("options", `-c search_path=${schema}`);
+        return there.toString();
+      };
+      try {
+        for (const [i, o] of cases.entries()) {
+          const schema = schemas[i] as string;
+          await admin.query(`create schema ${schema}`);
+          const s0 = await openStore({ databaseUrl: at(schema) });
+          await sandboxBefore(s0, o);
+          await s0.close();
+          await admin.query(`delete from ${schema}.schema_migration where id = 47`);
+          await admin.query(`alter table ${schema}.turn drop column asked`);
+          const s = await openStore({ databaseUrl: at(schema) });
+          await expectSandboxMerged(s, o);
           await s.close();
         }
       } finally {
@@ -1095,11 +1129,73 @@ async function expectRenamed(s: Store): Promise<void> {
   const kept = { by: "operator", updated: "2026-12-01T10:00:00.000Z" };
   expect(saved.ruleset).toEqual({ value: "custom", ...kept });
   for (const id of SWITCH_IDS) expect(saved[`ruleset.${id}`]).toEqual({ value: RELAXED_BEFORE[id], ...kept });
+  // what 43 wrote as sandbox is what a player may ask for themselves since 47 (#510)
+  expect(saved["ruleset.sandbox"]).toBeUndefined();
   expect(saved["ruleset.was"]).toMatchObject({ value: "relaxed", by: "upgrade" });
   expect(saved["ruleset.was"]?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   // nothing is looser and nothing narrower than the server was held to, and the page is told what it had
   expect(rulesetFrom(saved)).toMatchObject({ ruleset: "custom", switches: RELAXED_BEFORE, renamedFrom: "relaxed" });
   expect(RELAXED_BEFORE.caps).toBe("held");
+}
+
+/** Rows as the release before #510 left them: the Sandbox's agent, its names, its switch, its policy, its tools switched off, a turn. */
+const T47 = "2026-12-10T09:00:00.000Z";
+const tellName = (name: string, mode: string, access: TellName["access"], characters: string[] = [], level?: number): TellName => ({ name, mode, access, characters, on: true, greeting: "", answers: true, limits: { ...TURN_LIMITS_DEFAULT }, ...(level !== undefined ? { level } : {}) });
+async function sandboxBefore(s: Store, o: { core3?: boolean; sandboxOff?: boolean } = {}): Promise<void> {
+  if (!o.core3) await s.addAgent({ id: "a-gm", name: "Game master", role: "gamemaster", defined: "gamemaster", tokenHash: "h-gm" }, T47);
+  await s.addAgent({ id: "a-staff", name: "Sandbox", role: "staff", defined: "staff", tokenHash: "h-staff" }, T47);
+  await s.addAgent({ id: "a-mine", name: "Sandbox", role: "staff", tokenHash: "h-mine" }, T47);
+  if (o.sandboxOff) await s.setAgentOff("a-staff", T47, "operator", T47);
+  await s.setSetting("ruleset", "custom", "operator", T47);
+  await s.setSetting("ruleset.sandbox", o.core3 ? "everyone" : "team", "operator", T47);
+  await s.setSetting("ruleset.caps", "held", "operator", T47);
+  await s.setSetting("mode.policy.staff", "all", "operator", T47);
+  await s.setSetting("agent.tools.off.staff", JSON.stringify(["grant", "spawn"]), "operator", T47);
+  if (!o.core3) await s.setSetting("agent.tools.off.gamemaster", JSON.stringify(["chronicle"]), "operator", T47);
+  await s.saveTellName(tellName("GM", "staff", "staff", [], 10), "operator", T47);
+  await s.saveTellName(tellName("Crew", "staff", "list", ["kira", "mira"]), "operator", T47);
+  await s.saveTellName(tellName("Support", "support", "everyone"), "operator", T47);
+  await s.queueTurn({ kind: "tell", name: "GM", mode: "staff", player: "kira", lane: "gm:kira", tell: 1, text: "heal me" }, T47);
+}
+
+/** Migration 47 (#510): every name and access list kept, bound to the Game Master; the switch written out as three; nothing looser. */
+async function expectSandboxMerged(s: Store, o: { core3?: boolean; sandboxOff?: boolean } = {}): Promise<void> {
+  const saved = await s.settings();
+  const kept = { by: "operator", updated: T47 };
+  // what a player may ask for themselves is the old switch's value, who chose it and when kept; the two new ones are as the server behaved
+  expect(saved["ruleset.sandbox"]).toBeUndefined();
+  expect(saved["ruleset.forSelf"]).toEqual({ value: o.core3 ? "everyone" : "team", ...kept });
+  expect(saved["ruleset.forOthers"]).toEqual({ value: "nobody", ...kept });
+  expect(saved["ruleset.forWorld"]).toEqual({ value: "everyone", ...kept });
+  expect(saved.ruleset).toEqual({ value: "custom", ...kept });
+  expect(rulesetFrom(saved).switches).toMatchObject({ forSelf: o.core3 ? "everyone" : "team", forOthers: "nobody", forWorld: "everyone", caps: "held" });
+  const names = Object.fromEntries((await s.tellNames()).map((n) => [n.name, n]));
+  const mode = o.core3 ? "staff" : "gamemaster";
+  // every name kept, with who may use it: the Game Master's now (Core3's has the id staff)
+  expect(names.GM).toMatchObject({ mode, access: "staff", characters: [], level: 10, on: !o.sandboxOff, answers: true });
+  expect(names.Crew).toMatchObject({ mode, access: "list", characters: ["kira", "mira"], on: !o.sandboxOff });
+  expect(names.Support).toMatchObject({ mode: "support", access: "everyone", on: true });
+  const agents = Object.fromEntries((await s.agents()).map((a) => [a.id, a]));
+  if (o.core3) {
+    // Core3's agent of the staff mode is its Game Master; one made by hand keeps its name, and the mode its settings
+    expect([agents["a-staff"]?.name, agents["a-mine"]?.name]).toEqual(["Game master", "Sandbox"]);
+    expect(saved["mode.policy.gamemaster"]).toBeUndefined();
+    expect(saved["agent.tools.off.gamemaster"]).toBeUndefined();
+    expect(saved["mode.policy.staff"]?.value).toBe("all");
+  } else {
+    // no backwards compatibility: the Sandbox's agents and settings are gone with its mode, and the Game Master's are its own
+    expect(agents["a-staff"]).toBeUndefined();
+    expect(agents["a-mine"]).toBeUndefined();
+    expect(agents["a-gm"]).toMatchObject({ name: "Game master" });
+    expect(saved["mode.policy.staff"]).toBeUndefined();
+    expect(saved["agent.tools.off.staff"]).toBeUndefined();
+    expect(saved["mode.policy.gamemaster"]).toBeUndefined();
+    expect(JSON.parse(saved["agent.tools.off.gamemaster"]?.value ?? "[]")).toEqual(["chronicle"]);
+  }
+  // a turn says whether a player asked for it; one from before is taken for one nobody asked for
+  expect((await s.turns({ player: "kira", limit: 5 })).map((t) => t.asked)).toEqual([false]);
+  const { turn } = await s.queueTurn({ kind: "tell", name: "GM", mode: "gamemaster", player: "mira", lane: "gm:mira", tell: 2, text: "heal me", asked: true }, T47);
+  expect((await s.getTurn(turn.n))?.asked).toBe(true);
 }
 
 /** Any other saved ruleset is left as it was by migration 43, and gets no row. */
@@ -1298,7 +1394,9 @@ describe("store helpers", () => {
       if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
       await s0.close();
       const db = new sqlite.DatabaseSync(f);
-      db.exec("delete from schema_migration where id = 43");
+      // a store from before #426 has neither 43 nor 47 (#510), which writes 43's switch sandbox out as today's
+      db.exec("delete from schema_migration where id in (43, 47)");
+      db.exec("alter table turn drop column asked");
       // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
       expect(db.prepare("select id from schema_migration where id in (43, 44)").all().map((r) => Number(r.id))).toEqual([44]);
       db.close();
@@ -1314,6 +1412,27 @@ describe("store helpers", () => {
       await s.close();
       const again = await openStore({ file: f });
       expect((await again.settings()).ruleset).toMatchObject({ value: "relaxed", updated: "2026-12-18T10:00:00.000Z" });
+      await again.close();
+    }
+  }, 30_000);
+
+  it("merges the Sandbox into the Game Master: every name and access list kept, the switch written out, nothing looser (migration 47, #510)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    for (const o of [{}, { sandboxOff: true }, { core3: true }] as const) {
+      const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "sandbox.db");
+      const s0 = await openStore({ file: f });
+      await sandboxBefore(s0, o);
+      await s0.close();
+      const db = new sqlite.DatabaseSync(f);
+      db.exec("delete from schema_migration where id = 47");
+      db.exec("alter table turn drop column asked");
+      db.close();
+      const s = await openStore({ file: f });
+      await expectSandboxMerged(s, o);
+      await s.close();
+      // a second start changes nothing
+      const again = await openStore({ file: f });
+      await expectSandboxMerged(again, o);
       await again.close();
     }
   }, 30_000);
@@ -1509,6 +1628,21 @@ describe("events, positions and summaries", () => {
       await s.kvSet(`k-${run}`, "1");
       await s.kvSet(`k-${run}`, "2");
       expect(await s.kvGet(`k-${run}`)).toBe("2");
+      // a swap writes only over the value it was given, once: two that read "2" and swap it, one wins (#402)
+      const swaps = await Promise.all([s.kvSwap(`k-${run}`, "2", "3a"), s.kvSwap(`k-${run}`, "2", "3b")]);
+      expect(swaps.filter(Boolean)).toHaveLength(1);
+      expect(await s.kvGet(`k-${run}`)).toBe(swaps[0] ? "3a" : "3b");
+      expect(await s.kvSwap(`k-${run}`, "2", "4")).toBe(false);
+      expect(await s.kvSwap(`none-${run}`, "", "4")).toBe(false);
+      expect(await s.kvGet(`none-${run}`)).toBeUndefined();
+      await s.kvSet(`p_${run}:1`, "a");
+      await s.kvSet(`p_${run}:2`, "b");
+      await s.kvSet(`p_${run}`, "not under the prefix");
+      await s.kvSet(`pX${run}:1`, "an _ is not a wildcard");
+      expect(await s.kvPrefix(`p_${run}:`)).toEqual([{ k: `p_${run}:1`, v: "a" }, { k: `p_${run}:2`, v: "b" }]);
+      await s.kvDelete(`p_${run}:1`);
+      await s.kvDelete(`p_${run}:9`);
+      expect(await s.kvPrefix(`p_${run}:`)).toEqual([{ k: `p_${run}:2`, v: "b" }]);
       await s.openStory({ id: `sum-${run}`, player, title: "S", brief: "b" }, "2026-12-16T12:10:00.000Z");
       await s.recordCall({ ts: "2026-12-16T12:11:00.000Z", role: "gm", client: "", tool: "situation", args: "{}", result: "ok", isError: false, ms: 9, player });
       const me = (await s.characters()).find((c) => c.player === player);

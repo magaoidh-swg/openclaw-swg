@@ -4,6 +4,7 @@ import { planAlone, SUPPORT_ALONE, warpTo, type PlanFacts } from "./support-alon
 const facts = (over: Partial<PlanFacts> = {}): PlanFacts => ({
   mode: "support",
   asker: "kira",
+  asked: true,
   name: "Support",
   player: "kira",
   calls: [{ tool: "player", args: { player: "kira", action: "heal" } }],
@@ -36,6 +37,8 @@ describe("a support plan that runs without a person (#144, slice 6)", () => {
   it("waits outside a turn, for another player's ticket, and while paused", () => {
     expect(why(facts({ asker: undefined }))).toContain("only in a turn of a name answered here");
     expect(why(facts({ player: "tobin" }))).toBe("the ticket is tobin's, and the turn was started by kira");
+    // a turn the game started about kira is hers, but nobody asked (#510)
+    expect(why(facts({ asked: false }))).toBe("the turn was started by the game about kira, not by a tell of theirs: a plan runs without a person only when the player asked");
     expect(why(facts({ pause: { by: "operator", at: "2026-12-17T00:00:00Z", why: "checking" } }))).toContain("autonomy is paused (by operator, 2026-12-17T00:00:00Z: checking)");
   });
 

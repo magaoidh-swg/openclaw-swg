@@ -9,6 +9,7 @@ import { rulesetNow } from "./ruleset-now.js";
 import { rulesetNamed } from "./ruleset.js";
 import { runTool, type McpOptions } from "./mcp.js";
 import { autonomyNow, hoursIn, policyNow, roleContext, type ModeSettings } from "./modes.js";
+import { findName, onList } from "./route.js";
 import { DEVELOPER_NAME, namesIn, OPERATOR_ROLE, playersNamed, roleIn, roleView, type RoleBook, type RoleContext } from "./roles.js";
 import { sharedStore, type Approval, type ApprovalState, type Store } from "./store.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "./tool.js";
@@ -136,7 +137,9 @@ export function withModeApprovals<D extends PlanDesk = PlanDesk>(
       // A call asked for in a turn of the runner acts, once approved, on the player who asked in that turn and nobody else.
       const asked = a.turn !== undefined ? await (await store(settings)).getTurn(a.turn).catch(() => undefined) : undefined;
       if (a.turn !== undefined && !asked) return { text: `${ERROR_PREFIX}the turn ${a.turn} this was asked in is not kept any more, so who asked cannot be said: nothing was done`, isError: true };
-      return runTool(view, a.tool, args, { id: `approval-${a.id}`, client: a.client, role: role.name, person: by, approval: a.id, ...(a.agent ? { agent: { id: a.agent, name: a.agentName ?? a.agent } } : {}), ...(asked ? { asker: asked.player, turn: asked.n } : {}) });
+      // whether a player asked for that turn, and is on the told name's own list, as when the call was made (#510)
+      const team = asked?.asked === true && onList(findName(await (await store(settings)).tellNames().catch(() => []), asked.name), asked.player);
+      return runTool(view, a.tool, args, { id: `approval-${a.id}`, client: a.client, role: role.name, person: by, approval: a.id, ...(a.agent ? { agent: { id: a.agent, name: a.agentName ?? a.agent } } : {}), ...(asked ? { asker: asked.player, turn: asked.n, ...(asked.asked ? { asked: true } : {}) } : {}), ...(team ? { team: true } : {}) });
     },
     refused: async (a, by, why) => {
       if (a.ticket !== undefined) await desk?.planRefused(a, by, why);

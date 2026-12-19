@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { AGENT_TOKEN_PREFIX, AgentProblem, AGENTS_MAX, createAgents, DEFINED_AGENTS, offText, tokenHash, type Agents } from "./agents.ts";
+import { AGENT_TOKEN_PREFIX, AgentProblem, AGENTS_MAX, createAgents, DEFINED_AGENTS, externalAgents, offText, tokenHash, type Agents } from "./agents.ts";
 import { createApprovals, needsApproval, withdrawnText, type Approvals } from "./approvals.ts";
 import { MCP_PATH, runTool, serveHttp, TOKEN_MIN, type McpOptions } from "./mcp.ts";
 import { AGENT_ID, openStore, type Store } from "./store.ts";
@@ -383,13 +383,33 @@ describe("the agents the product defines", () => {
 
   it("lists the Writer and not the reviewer, whose switch is beside Review feedback, and which is kept (#327)", async () => {
     const store = await openStore({});
-    const agents = createAgents({ store: async () => store, role: (name) => ["gamemaster", "support", "staff", "narrator", "author", "reviewer"].includes(name) });
-    expect((await agents.list()).map((a) => a.name)).toEqual(["Game master", "Support", "Sandbox", "Writer"]);
+    const agents = createAgents({ store: async () => store, role: (name) => ["gamemaster", "support", "narrator", "author", "reviewer"].includes(name) });
+    // the Sandbox is merged into the Game Master (#510): SWG-Source has no staff mode; the Writer is an external agent
+    expect((await agents.list()).map((a) => a.name)).toEqual(["Game master", "Support", "Writer"]);
+    expect((await agents.list()).map((a) => [a.defined, a.inGame === true, a.reached !== undefined])).toEqual([["gamemaster", true, false], ["support", true, false], ["author", false, true]]);
+    // and so no Sandbox
+    expect((await agents.list(true)).find((a) => a.defined === "staff")).toBeUndefined();
+    // a tell to the Writer's name is answered with where it is reached; the Sandbox is no external agent
+    const has = (m: string) => ["gamemaster", "support", "staff", "author"].includes(m);
+    expect(Object.keys(externalAgents(has))).toEqual(["author"]);
+    expect(externalAgents(has).author?.name).toBe("Writer");
     const reviewer = (await agents.list(true)).find((a) => a.defined === "reviewer");
     expect(reviewer).toMatchObject({ name: "Reviewer", runs: "here" });
     // switched by its id, as the Feedback page does
     expect((await agents.setOn(reviewer?.id ?? "", false, "operator")).off).toBeDefined();
     expect((await agents.ofMode("reviewer"))?.off).toBeDefined();
+    await store.close();
+  });
+
+  it("shows Core3's agent of the staff mode as its Game Master, in game, where no Game Master of SWG-Source is (#510)", async () => {
+    const store = await openStore({});
+    const agents = createAgents({ store: async () => store, role: (name) => ["developer", "staff"].includes(name) });
+    expect((await agents.list()).filter((a) => a.runs === "here").map((a) => [a.defined, a.name, a.inGame])).toEqual([["staff", "Game master", true]]);
+    // a server with the Game Master of SWG-Source has no staff mode, and so no such agent
+    const fresh = await openStore({});
+    const only = createAgents({ store: async () => fresh, role: (name) => ["developer", "gamemaster"].includes(name) });
+    expect((await only.list(true)).map((a) => a.defined)).not.toContain("staff");
+    await fresh.close();
     await store.close();
   });
 

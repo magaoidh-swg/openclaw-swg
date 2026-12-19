@@ -107,9 +107,9 @@
     "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year."
   },
   "/agents": {
-    "name": "Agents",
+    "name": "In-game agents",
     "group": "Team",
-    "about": "This server's agents, a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons."
+    "about": "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons."
   },
   "/rules": {
     "name": "Rules",

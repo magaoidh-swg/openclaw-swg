@@ -157,12 +157,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Switch (of the ruleset)",
         means:
-          "One rule of the ruleset, such as who may use the Sandbox or whether a person's grant is held like an agent's. Official, Relaxed and Developer set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"Who may use the Sandbox\" set to The team.",
+          "One rule of the ruleset, such as what a player may ask for themselves or whether a person's grant is held like an agent's. Official, Relaxed and Developer set every switch; Custom lets you choose each. A switch made looser asks for the web application's password again. Example: under Custom, \"What a player may ask for themselves\" set to The team.",
       },
       {
         word: "Profile (Official, Relaxed, Developer, Custom)",
         means:
-          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Sandbox for things, and the Developer key changes test characters only. Developer: every switch at its loosest, the reward caps and the budgets included; everything given is still recorded, an agent asked by a player still acts on that player only, and a change to a protected character still waits for a person. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed before Relaxed was made milder is shown as Custom, with every switch as it was.",
+          "The four choices of the ruleset. Official: a community server, run as the original official servers were; nobody gets what they did not earn, the people who run the server included. Relaxed: a small private server, or testing; the team may ask the Game Master for things for themselves, and the Developer key changes test characters only. Developer: every switch at its loosest, the reward caps and the budgets included; everything given is still recorded, an agent asked by a player still acts on that player only, and a change to a protected character still waits for a person. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page. A server that chose Relaxed before Relaxed was made milder is shown as Custom, with every switch as it was.",
       },
       {
         word: "Grant by hand",
@@ -183,12 +183,22 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job: its tools, its limits, what of its calls waits for a person and who it may act on, all held by this application, never by its prompt. This server's agents are on the Agents page: Support, the Game Master, the Sandbox and the Writer, as far as this game has them. Review feedback is a button on the Feedback page, and a coding agent you run connects with a Tester key or a Developer key: neither is an agent players talk to. Each agent can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game Master answers players' tells to its name Holocron; the Writer works behind the Studio chat and is never reached from the game.",
+          "One AI with a job: its tools, its limits, what of its calls waits for a person and who it may act on, all held by this application, never by its prompt. This server's agents are on two pages: In-game agents (Support and the Game Master, reached by a tell) and External agents (the Writer, in the Studio), as far as this game has them. Review feedback is a button on the Feedback page, and a coding agent you run connects with a Tester key or a Developer key: neither is an agent players talk to. Each agent can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game Master answers players' tells to its name Holocron; the Writer works behind the Studio chat and is never reached from the game.",
+      },
+      {
+        word: "In-game agent",
+        means:
+          "An agent players reach in game, by a tell to one of its names: the Game Master (/tell gm) for what they ask and for stories, and Support (/tell support) for their problems. Its tab is on the In-game agents page. Example: kira tells gm \"heal me\" and the Game Master heals her, if this server's Rules let a player ask that for themselves.",
+      },
+      {
+        word: "External agent",
+        means:
+          "An agent that works outside the game and is never told in game: the Writer, in the Studio, and a coding agent or a test runner that connects with a key. A tell to one of its names is answered with where it is reached. Its tab is on the External agents page. Example: kira tells Writer \"write me a quest\" and is answered that the Writer works in this server's web application.",
       },
       {
         word: "Agents page",
         means:
-          "The page with a tab for each of this server's agents and one agent shown at a time: the switch that turns it on or off, the names players reach it by, what it may do and what waits for you, its limits, its model, and its prompts and lessons. Example: on the Game Master's tab you add the name Holocron for everyone and give the Game Master a stronger model than Support's.",
+          "The two pages of agents, In-game agents and External agents, with a tab for each of this server's agents and one agent shown at a time: the switch that turns it on or off, the names players reach it by, what it may do and what waits for you, its limits, its model, and its prompts and lessons. Example: on the Game Master's tab you add the name Holocron for everyone and give the Game Master a stronger model than Support's.",
       },
       {
         word: "Records",
@@ -221,12 +231,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Name",
         means:
-          "What a player types after /tell to reach this server's AI: Support, for example. On the Agents page a name is given to one agent and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is Support's name, for everyone, and GM the Sandbox's, for the server's team. This application decides where a tell goes from this, never from what the tell says. An agent that holds every tool can never be given a name everyone may use.",
+          "What a player types after /tell to reach this server's AI: Support, for example. On the Agents page a name is given to one agent and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: support is Support's name and gm the Game Master's, both for everyone; what the Game Master does for whom is the Rules'. This application decides where a tell goes from this, never from what the tell says. An agent that holds every tool can never be given a name everyone may use.",
+      },
+      {
+        word: "Request",
+        means:
+          "What a player asks the Game Master to do: move me, heal me, give me this, spawn these around me. The Rules decide by who it touches: the one who asks, another player, or everyone. A request is made only in a turn a player's tell started, for the player who asked: a turn the game started makes none. One the Rules refuse is refused with the rule named, and a gift over the reward table, a cap or a budget waits for a person. Example: under Relaxed mira, an admin, tells gm \"teleport me to Theed\" and is moved; \"teleport kira\" is refused by the rule \"What a player may ask that touches another player\".",
       },
       {
         word: "Sandbox",
         means:
-          "The agent that does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. It acts on the one who asked and nobody else, only in a turn of this application. Who may use it is the ruleset's (Rules): nobody under Official, the team, or everyone only when a person chooses it. A gift over the reward table, a cap or a budget waits for a person. Example: mira, an admin, tells GM \"teleport me to Theed\" and is moved; \"teleport kira\" is refused.",
+          "The agent that did what the one who asked asked, for them, up to version 0.57. It is merged into the Game Master (#510): its names are the Game Master's, its tool choices and approval policy are gone, and who may ask what is the Rules' three switches about requests. Core3's Game Master keeps its id. Example: a name GM that was the Sandbox's is the Game Master's after the update.",
       },
       {
         word: "Lowest admin level",
@@ -599,6 +614,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Starting setting", means: "A draft the Lore page offers while there is no setting at all: the game's own era, who rules, the war, and what an ordinary person has and has not heard of. Edit what is not true of your server, then approve it." },
       { word: "Eight questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts and a setting is asked eight questions: four it can answer (three from its facts, who rules the galaxy from the setting) and four it cannot (three about its own place, one from later in the films). A reply passes when it gives the fact, or says it does not know without making up a name, a number, a place or an event still to come." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
+      { word: "Reward to choose", means: "One of 2 to 8 rewards a quest of a playable story (or a chronicle) lets the player pick from when it is done, besides its own rewards. The game shows them in a list window, each by the line you write, and the server pays the one picked, once. Each is held to the reward table with the quest's rewards, and the budgets count the most valuable one until the player picks. A window they close, or lose at a logout, opens again at their next login; nobody picks for them, and a choice not made in 14 days pays nothing. Example: \"A medical stimpack\", \"Three hundred credits\" or \"Combat experience\": kira picks the credits and is paid 300." },
       { word: "A phase's stories", means: "Up to five approved playable stories that belong to a phase of an arc, picked under Its stories on the arc's form. While the phase runs, the game master is told them and starts them for players; whoever plays one to its end is put in the phase's ledger, once for each story, if the arc is for them. With Its count is moved by its stories, each player's first finished story of the phase counts one, and nothing else moves that count. Example: \"The crates\" counts to 2 by \"The Lost Crate\": when Kira and Tobin have finished it, the phase ends and both are paid. A story archived while its arc runs still counts for those playing it, and the arc's page says so." },
       { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. Its credits and experience are held to the reward table for that character's level: a level 5 character who took part in a phase that pays 20,000 credits is paid 1,335, and the arc's log says what was cut. A payout that would take the arc over its budget is not paid, and the arc's log says so. While the Rules page's switch \"Reward caps and budgets\" is off, nothing is cut and no budget stops a payout." },
       {

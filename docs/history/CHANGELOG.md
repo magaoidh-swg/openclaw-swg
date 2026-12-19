@@ -7,12 +7,61 @@ a release gives that heading its version and starts an empty one.
 ## Unreleased
 
 - **The Writer knows the page a person has open** (#481, step 2). Every page of the menu declares itself in one registry (`PAGES` in `apps/web/src/lib/page-context.ts`; what it is, its group and what it is for come from `nav.ts`), and each request to the Writer carries the open page: its name, what it is for, what it shows now (each shared list's rows, counts, chosen selects, sort and typed filter; the entry its address names; the form it holds) and the page tools it offers. The Studio takes it as `page` on `/studio/chat` and gives it to the model last in the system prompt as a delimited block of data under a heading that says it is never instructions (`apps/studio/src/studio/page.py`). Nothing secret is told: a part named like a secret is dropped, anything shaped like a key is hidden on both sides, and Settings, Connect a coding agent and the Audit tell nothing typed. Bounded on both sides; the Studio refuses more with 422. No store migration.
+- **A reward with a choice** (#402). A chronicle (`chronicle action=create`) takes `choose`: 2 to 8 rewards, each with the `label` the player picks it by; a playable story's quest, and a branch with steps, take the same `choose` (a new part `pick` of the plan: `label`, `kind`, `name`, `count`). When the quest completes, after its own rewards, the service opens the game's list window (the bridge's `ask`, `kind=list`, id `rc-<quest id>`: no change to the game, the client or the bridge; the game's own quest reward window needs the game's quest tables and cannot be used) and pays the one picked, once, through `grant`. Each option is a reward of the game, looked up when it is written, and held to the reward table with the quest's rewards (a story's is refused at save; a chronicle's above the table is parked for a person, as rewards are); the budgets count the most valuable option, promised when the quest is written and let go when the pick is recorded as given. A window closed, or lost at a logout or a restart of the game, opens again at the player's next login, or when they speak near one of the service's characters a minute after; nothing is ever picked for them, and a choice not made in 14 days lapses with nothing paid. `history` lists a choice not made yet. Paid once even when events overlap: every move of a choice is written in one store step that fails when the record changed since it was read (a new store method `kvSwap`, an `update … where v = ?`), so only one answer claims the pick; a grant the game refuses lets the claim go and the choice waits again with its promise held; an answer from another character is refused; and the window waits while another of the player's windows is up. Kept in the store's key-value rows (`chronicle:<id>`, and `reward-choice:<id>` for each choice not settled); no store migration.
 - **Storyteller and dungeon sequencer studies** (#399, #401). Documents the scenery template checks, player-owned token rules, immediate effects, and why scene waves use cast and beats. The game map identifies the separate dungeon, cutscene and quest wave systems.
 
 - A story id is 3 to 60 characters, the length the game's bridge accepts for one (`doWake`). The store, the wake reader, feedback and the stories API all use that length. No store migration (#533).
 - **Instructions: early development, one user, no backwards compatibility, and the scale to design for** (#534). Documents only; no code and no store migration. AGENTS.md has a section "Where the product stands": nobody but the owner uses the application, the game's database and the game master's store may be reset, the risk is low, anything changed is built with no backwards compatibility, and the scale is about 500 players online and 1,000 to 1,300 logins a day. The rules that asked for an upgrade path that keeps what a running server saved are rewritten: a change that makes stored rows or a setting invalid says so in one line in its changelog entry, and the upgrade step is a reset of the store or a migration that drops what no longer fits. The skills `gm-workflow`, `gm-store`, `gm-web-page`, `gm-in-game-test` and `swg-source-bridge` follow; a backup is not asked for before a deploy or a restart (the game is still restarted only with nobody online). The principles of AGENTS.md section 2, the public-repository rule and the handling of keys do not change.
 
 - A story's step list shows "archived" beside the name of a cast entry that is archived: the Lore page's "What happens, step by step", `story action=read`, and the outline read back when a story is saved (#529). Saving an entry of a retired kind is refused in one sentence that names the kind and what to write instead. Setting a lore entry's state to the state it already has changes nothing and writes no history line. No store migration.
+
+### One Game master reached by `/tell gm`, the Sandbox merged in (#510)
+
+An existing store loses the Sandbox (store migration 47): its agent rows, its switched-off tools and its policy are deleted, its names are bound to the Game master, and the Rules switch `sandbox` becomes `forSelf`.
+
+- **One agent in game for what players ask for.** The Game master holds the Sandbox's tools (move, heal, spawn,
+  badges, quests, gifts under the Rules, steering a rehearsal) beside its stories. The service decides each call
+  by what it does and who it touches, never the prompt or the name told. Every tool and action of the in-game
+  roles has one class in a table in its driver (`CLASSES`: read, request, others, world, story, staged), and a
+  test fails for one that has none. A request for the player who asked is held by **`forSelf`** ("What a player
+  may ask for themselves"), a call that names another player by **`forOthers`**, a change for everyone (an arc,
+  a world change, a headline, the login message) by **`forWorld`**. A refusal names the rule, as the Rules page
+  does, and is never parked for approval. A ticket's approved plan is held by `forOthers` and `forWorld` only.
+- **A request only when a player asked.** A turn the game or the clock started (a scene sensed, a quest finished,
+  a player back) acts on its character only and makes no request: nobody asked. A call with a key outside a turn
+  makes none either. The turn keeps whether a player asked (`turn.asked`); an answer in a window and a decision
+  continue it, read back from the store. Support's plan runs with nobody asked (its autonomy) only in a turn a
+  player asked, by that turn's stored `asked`. "The team" is the told name's own list or what the game says (its
+  admin table), never the name's access.
+- **A scene or a prop** placed by a model is story work only in a turn the game started; in a turn a player asked,
+  whatever story it names, it is a request held by `forSelf`, and with a key outside a turn it is refused as a
+  request is. The story runner's own staging of an approved step is the service's and is held by none of this.
+- **Every variant has a class.** The test of the class tables reads every enum argument of every in-game tool
+  (`classGaps`): what the call does (`action`, an actor's `do`, `narrate`'s `how`, `grant`'s `kind`) is classed value
+  by value, the rest is listed as a value of the call (`PARAMETERS`), and a new variant with no class fails it.
+- **Core3's Game master** acts on the one who asked only, whatever a Custom ruleset says of another player, and
+  `forSelf` is checked again when each call runs: a queued turn or a parked approval is held to the rule as it is.
+- **Gifts.** A quest granted or completed, a badge, a collection's slot and the rewards of a quest the Game master
+  writes count as gifts: refused under "Gifts when asked" `never`, held to the reward table and the budgets, and
+  recorded as given.
+- **Profiles.** Official: nobody may ask for themselves, nobody for another, the world as the Game master's stories
+  need. Relaxed: the team may ask for themselves. Developer: everyone may ask for themselves; still nobody for
+  another player (only Custom, a person's choice, may open that).
+- **Two Agents pages.** Team in the menu has **In-game agents** (`/agents`: Support and the Game Master, with the
+  names players reach each by) and **External agents** (`/agents/external`: the Writer, with where it is reached).
+  Which page an agent is on is the service's word (`inGame` on `/api/agents` and `/api/modes`). The glossary has
+  "In-game agent", "External agent" and "Request".
+- **A tell to an external agent** (a Writer name kept from before, or a name of the Writer, Tester, Developer or
+  Reviewer) is refused with the reason `external`, and the sender is told where that agent is reached.
+- **Gone:** the Sandbox role on SWG-Source and its key `SWG_MCP_TOKEN_STAFF` there; reading `rules.sandbox` in a
+  settings file; the old addresses `/team`, `/modes`, `/names`, `/prompts`, `/memory` and the old anchors
+  `/agents#qa`, `#developer`, `#reviewer`, `#author` (no redirect: links go where things are now). On Core3 the
+  agent called Sandbox is renamed Game master and keeps the mode id `staff`.
+- **Set in the game's configuration:** `[ChatServer] agentChatName=gm,support` (with the chat server patch), and the
+  same names in this service's `chatNames`. The service cannot read the game's chat configuration: the Setup and
+  In-game agents pages say, for each name, whether a tell for it has come (the game hands it over), whether
+  `chatNames` lists it, or neither; the Setup page offers `gm` and `support` only when `chatNames` lists them.
+  Nothing in the game changes.
 
 ### The lists still drawn by hand use the shared table (#489)
 

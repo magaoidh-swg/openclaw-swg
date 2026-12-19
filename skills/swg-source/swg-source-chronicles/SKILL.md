@@ -30,6 +30,18 @@ common case in the game itself. With `story=<id>`, each task
 done, the payment and the next quest are logged in the story, so you can read later how far the
 player got.
 
+**A reward the player chooses.** Give `choose`, 2 to 8 rewards each with a `label`, and when the
+quest completes the server opens a list window and pays the one the player picks, once, besides
+`rewards`. It is the game's list window, not its quest reward window: that one opens only for the
+game's own quest tables, which a Chronicles quest does not have. Write each label as the player
+reads it ("A field medic's kit"), never the item's code name, and only what the option pays. Every
+option is held to the reward table with `rewards`, and the budgets count the most valuable one
+until the player picks. A window they close, or lose at a logout, opens again at their next login,
+or when they speak near one of this server's characters; nobody picks for them, and a choice not
+made in 14 days pays nothing. `history` shows a choice not made yet. A story's quest takes `choose`
+the same way. Do not open another window for the player (an `ask`) while theirs is up: it would
+cover it.
+
 Chronicles is the game's player-made quest system. A chronicle shows in the player's journal with
 your title and text, runs its tasks strictly in order, and pays quest experience when it
 completes. Each task is built on a **relic**, which fixes what the player has to

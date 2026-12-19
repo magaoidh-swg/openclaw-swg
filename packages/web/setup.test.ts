@@ -167,8 +167,10 @@ describe("the setup page's steps", () => {
     expect(choiceButton(view("official", "unset", false), { id: "official", label: "Official" })).toBeUndefined();
   });
 
-  it("offers GM for the Game Master and Support for Support (decision 13.1)", () => {
-    expect(SUGGESTED_NAMES.gamemaster).toBe("GM");
-    expect(SUGGESTED_NAMES.support).toBe("Support");
+  it("offers gm for the Game Master and support for Support (decision 13.1, #510): /tell gm and /tell support", () => {
+    expect(SUGGESTED_NAMES.gamemaster).toBe("gm");
+    expect(SUGGESTED_NAMES.support).toBe("support");
+    // Core3's Game Master has the mode id staff
+    expect(SUGGESTED_NAMES.staff).toBe("gm");
   });
 });

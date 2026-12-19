@@ -10,6 +10,8 @@ import { ticketTool } from "./tickets.js";
 import { notesTool } from "./notes.js";
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
 import {
+  ASK_CHOICE_MAX,
+  ASK_CHOICES_MAX,
   BADGE_ACTIONS,
   BROADCAST_MAX,
   BROADCAST_SCOPES,
@@ -68,6 +70,7 @@ import { pointQuery } from "../../packages/core/placecheck.js";
 import { MAP_CATEGORIES } from "../../packages/core/places.js";
 import { PLAN_STEP_KINDS } from "../../packages/core/plan.js";
 import { ASK_WAIT_DEFAULT_S, ASK_WAIT_MAX_S } from "./verbs.js";
+import { REWARD_CHOICE_DAYS } from "./reward-choice.js";
 import { CONTENT_KINDS, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { A_FEW, CRATE_REFUSAL, LEAVING_DAYS, RESOURCE_CRATE_FOLDER, RESOURCE_FLOOR, RESOURCE_KEEP_DAYS, RESOURCE_MINUTES_DEFAULT, RESOURCE_TIME_SCALE_DEFAULT } from "../../packages/core/resources.js";
 import { RESOURCE_ACTIONS } from "./resources.js";
@@ -482,6 +485,24 @@ const LISTED_KINDS = {
 
 /** A reward's name, by its kind: the description says which list each is looked up in, and the form picks from that list. */
 const REWARD_NAME = "static_item: the item (catalog kind=item). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). Not used for credits.";
+/** A story's quest or branch: a reward with a choice (#402), as the chronicle tool takes it. */
+const STORY_CHOOSE = (of: string) => ({
+  type: "array",
+  minItems: 2,
+  maxItems: ASK_CHOICES_MAX,
+  description: `A reward with a choice: when ${of} is done, the player picks one of these in a list window, and it is paid besides its rewards.`,
+  items: {
+    type: "object",
+    required: ["label", "kind"],
+    additionalProperties: false,
+    properties: {
+      label: { type: "string", description: `The line the player picks, up to ${ASK_CHOICE_MAX} characters: what it pays in words a player reads.` },
+      kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] },
+      name: { type: "string", description: REWARD_NAME },
+      count: { type: "integer", minimum: 1 },
+    },
+  },
+});
 
 /** The fields of one step of a playable story, by kind: a quest's steps and the steps of a choice's branch take the same ones. */
 const STEP_FIELDS = {
@@ -1042,6 +1063,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- find: {kind, title, text, planet, x, z, place, thing: {name, text, letter}}: something to find there; text is shown when it is opened, letter (up to 1000 characters) in a window after it. Use it for a note, a body's belongings, proof.",
           "- scene: {kind, title, text, planet, x, z, place, cast, beats}: the player travels there, then the cast is placed next to them and the beats play in order. cast is up to six groups {id, creature or cast, name, count (up to 12), level, toughness, fights, enters}; creature is a creature name, or cast is the id of an approved cast entry of the lore (never both): the character appears as that entry's creature, under its title unless the group gives a name, with its bearing. enters is start (there on arrival) or ambush (appears later, and fights). beats are, in order: {actor, say}, {actor, emote} (laugh, nod, shake_head, shrug, bow, wave, point), {narrate} (a line of narration the player reads), {wait} (seconds), {ambush} (a cast id). When the beats are done every group with fights=true attacks, and the step ends when all of them are defeated; with no fighters it ends after the last beat.",
           "- choice: {kind, title, text, question, options}: a window asks the question and the player picks one of 2 to 8 options {label, steps, title, text, rewards, ends}. A choice is the LAST step of its quest. The option's steps (any kind but another choice) are the branch: they are written into the journal as a quest of their own when the player picks it, and after them the story goes on with the next quest, or ends when the option says ends=true. An option with no steps goes straight on. No model runs: the answer picks the branch.",
+          `A reward with a choice: a quest (or a branch with steps) may have choose, 2 to ${ASK_CHOICES_MAX} rewards {label, kind, name, count} besides its rewards. When it is done the player picks one in a list window (the game's quest reward window cannot be used for these quests), and the server pays that one, once. Each option is held to the reward table with the quest's rewards. Write each label as a player reads it ("A field medic's kit"), never an item's code name. A choice step is for where the story goes; choose is for what it pays.`,
           "Every creature, item, relic and planet in a story is checked against the game when you save it. A save that names something the game does not have is REFUSED with the list of what to fix: look each one up (catalog kind=creature, kind=item, kind=relic, kind=place), fix all of them, and save again. Keep every beat and every line the person gave you; do not add endings they did not ask for. A draft is revised by sending it again with its id, never by saving a second one.",
           "A phase of an arc can change the world while it runs: world, a list of up to eight changes (characters kept at a place, objects, a push on a region's war score). Use real places: coordinates from situation of a character who stood there, creature names from catalog. A change with onMap {name, category} is on every player's planetary map while the phase runs.",
           "A phase of an arc can pay those who took part in it: rewards, a list of up to five {kind, name, count} (static_item, credits, xp, buff), given to everyone in the phase's ledger when it ends.",
@@ -1091,6 +1113,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                         description: "What completing the quest pays.",
                         items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string", description: REWARD_NAME }, count: { type: "integer", minimum: 1 } } },
                       },
+                      choose: STORY_CHOOSE("the quest"),
                       steps: {
                         type: "array",
                         minItems: 1,
@@ -1130,6 +1153,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                                     description: "What finishing the branch pays. Only for a branch with steps.",
                                     items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string" }, count: { type: "integer", minimum: 1 } } },
                                   },
+                                  choose: STORY_CHOOSE("the branch (only one with steps)"),
                                 },
                               },
                             },
@@ -1708,6 +1732,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           `Tasks run in order, one at a time, unless a task has with_previous=true: then it is open together with the task before it, and the player does them in either order (up to ${CHRONICLE_TOGETHER_MAX} together, one travel task among them). The tasks after them open when all of them are done.`,
           `${BUDGET_NOTE(settings)} A quest's rewards are held to the same table and budgets when the quest is written (for a chain: every quest of it), and count from then on.`,
           `A chronicle can pay and continue by itself. rewards (up to ${CHRONICLE_REWARDS_MAX}: items, credits, xp, a buff) are granted by this server the moment the game reports the quest complete, once, under grant's rules. then is the quest that follows, with the same fields: it starts when this one completes. Up to ${CHRONICLE_CHAIN_MAX} quests in a chain. No agent has to be connected for either. Promise in a quest's text only what its rewards hold. An abandoned quest pays nothing and ends the chain.`,
+          `choose is a reward with a choice: 2 to ${ASK_CHOICES_MAX} rewards, each with the label the player picks it by (up to ${ASK_CHOICE_MAX} characters, words a player reads, not an item's code name). When the quest completes, after its rewards, this server opens the game's list window (the one ask kind=list opens, not the game's quest reward window, which Chronicles cannot use) and pays the one picked, once. Each option is held to the reward table with the quest's rewards, and the budgets count the most valuable one until the player picks. A window closed or lost at a logout opens again at their next login, or when they speak near one of this server's characters after closing it; nothing is ever picked for them, and a choice not made in ${REWARD_CHOICE_DAYS} days pays nothing. history shows a choice not made yet.`,
           "The game reports a quest's progress as chronicle events (events types=chronicle: activated, task, complete, abandoned); with story=<id> each is logged in the story.",
           "Each task is built on a relic (catalog kind=relic); its UIType is the kind of task:",
           "- Kill: defeat count of the relic's creature, or of target if you name one. With message and drop, each kill has that percent chance to count.",
@@ -1743,7 +1768,24 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                 },
               },
             },
-            then: { type: "object", additionalProperties: true, description: "create: the quest that follows this one: title, text, by, tasks, and its own rewards and then. It starts by itself when this one completes." },
+            choose: {
+              type: "array",
+              minItems: 2,
+              maxItems: ASK_CHOICES_MAX,
+              description: "create: a reward with a choice: the player picks one of these in a list window when the quest completes, and this server pays it.",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["label", "kind"],
+                properties: {
+                  label: { type: "string", description: `The line the player picks in the window, up to ${ASK_CHOICE_MAX} characters, no |. Name what it pays in words a player reads, such as "A medical stimpack".` },
+                  kind: { type: "string", enum: [...CHRONICLE_REWARD_KINDS] },
+                  name: { type: "string", description: REWARD_NAME },
+                  count: { type: "integer", minimum: 1, description: "How many items (default 1), or the amount of credits or xp." },
+                },
+              },
+            },
+            then: { type: "object", additionalProperties: true, description: "create: the quest that follows this one: title, text, by, tasks, and its own rewards, choose and then. It starts by itself when this one completes." },
             tasks: {
               type: "array",
               minItems: 1,

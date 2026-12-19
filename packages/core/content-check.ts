@@ -90,7 +90,7 @@ export function draftRefs(input: Pick<ContentInput, "kind" | "data">): NameRef[]
     const refs = planRefs(plan);
     return distinct([
       ...refs.creatures.map((name) => ({ kind: "creature" as const, name })),
-      ...rewardRefs(everyQuest(plan).flatMap((quest) => quest.rewards)),
+      ...rewardRefs(everyQuest(plan).flatMap((quest) => [...(quest.rewards ?? []), ...(Array.isArray(quest.choose) ? quest.choose : [])])),
       ...refs.relics.map((name) => ({ kind: "relic" as const, name, what: "comm relic" })),
       ...refs.templates.map((name) => ({ kind: "template" as const, name })),
     ]);

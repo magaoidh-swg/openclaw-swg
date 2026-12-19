@@ -70,9 +70,8 @@ demand, not always.
 ## The pages
 
 The pages are grouped by what a person came to do. The Glossary explains every term the
-application uses, with an example for each. Every old address opens the page that holds what it held
-(`/modes`, `/agents`, `/names` the Agents page; `/prompts` and `/memory` the Agents page, the review job's prompt and
-lessons beside Review feedback, notes about players on the Characters page; `/records` Records).
+application uses, with an example for each. An old address is not kept (no backwards compatibility, AGENTS.md):
+`/team`, `/modes`, `/names`, `/prompts` and `/memory` open Home; `/records` opens its first tab, Activity.
 
 **Home**: what happens now, and what waits for you.
 
@@ -106,7 +105,7 @@ lessons beside Review feedback, notes about players on the Characters page; `/re
 
 | Page | Shows | Can do |
 |---|---|---|
-| Agents | A tab for each agent this server has (Support, Game Master, Sandbox, Writer; on a Core3 server the Sandbox), each tab with a dot that says whether the agent is on, and one agent shown at a time. Its header: what it is for, when it last answered, and the switch. Under it, in sections: its names in game, each with who may use it, the limits of its turns as a short list and its greeting; what it may do (who it may act on, its approval policy, what it does alone while that policy holds, its tools with how many of them it has and the ones switched off for it struck through, linked to their list on the Rules page under Custom, and how a program could still connect as it when one can); its limits as a list the service names line by line, a red cross beside what it may never do and a green tick beside what it does and how far (issue #468), and the ruleset's switches that hold it; its model (its own or the job "Answering a player in game"'s, with the recommended one; the Game Master's characters' voice model, the Writer's Studio jobs' models); its prompts in versions and its lessons. Its address is `/agents`, and `/agents#support` or `/agents#name-holocron` opens an agent's tab or a name's row; `/team`, `/modes` and `/names` open it at the same agent or name | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
+| Agents | A tab for each agent this server has (on two pages since #510: In-game agents, Support and the Game Master; External agents, the Writer; on a Core3 server the Game Master, the mode `staff`), each tab with a dot that says whether the agent is on, and one agent shown at a time. Its header: what it is for, when it last answered, and the switch. Under it, in sections: its names in game, each with who may use it, the limits of its turns as a short list and its greeting; what it may do (who it may act on, its approval policy, what it does alone while that policy holds, its tools with how many of them it has and the ones switched off for it struck through, linked to their list on the Rules page under Custom, and how a program could still connect as it when one can); its limits as a list the service names line by line, a red cross beside what it may never do and a green tick beside what it does and how far (issue #468), and the ruleset's switches that hold it; its model (its own or the job "Answering a player in game"'s, with the recommended one; the Game Master's characters' voice model, the Writer's Studio jobs' models); its prompts in versions and its lessons. Its address is `/agents` (the External agents: `/agents/external`), and `/agents#support` or `/agents#name-holocron` opens an agent's tab or a name's row. Which page an agent is on is the service's word (`inGame`). Its names in game say which of them the game hands over: a tell for it has come, the setting `chatNames` lists it, or neither (the service cannot read the game's chat configuration) | Choose an agent's approval policy, pause or resume what it does alone, switch it off or on, give it a model and effort of its own or let it follow the job's, try it; add, change, remove a name (bound to that agent), forget its conversations; save a prompt version, make one live; write, retire, restore a lesson. Saved in the database; used from the agent's next call or turn on |
 | Rules | The server's ruleset: four profiles (Official, Relaxed, Developer, Custom), each a card with a tick for what it allows and a cross for what it refuses, and on Developer what still holds; where the choice came from; every switch under three headings with its value, each value's tick or cross and what a person sees when it refuses; under Custom, **Agents' tools**: each agent with how many of its tools it has ("23 of 26 tools") and its list, a checkbox for each tool under the headings the service names, with a filter and all or none of a heading (issue #427); under another profile, one line when a choice is kept; the test list | Choose a profile; under Custom, choose each switch, and switch single tools of an agent off or back on; "Use the configuration". Loosening asks for the password again, and so does switching a tool back on. Set the test characters (under a ruleset that holds the list, adding one asks for the password again). Saved in the database; held from the next call on |
 
 **Records**: who did what, for looking back. Nothing here is written by a person. One page, **Records**, with a tab for each; every tab keeps its own address (`/activity`, `/tells`, `/turns`, `/changes`, `/given`, `/feedback`, `/usage`, `/events`, `/audit`), and `/records` opens the first.
@@ -262,7 +261,7 @@ does every job:
 | `openai` | `GM_MODEL_API_KEY` and `GM_MODEL_ID`; `GM_MODEL_BASE_URL` for a compatible server |
 | `ollama` | `GM_MODEL_BASE_URL` to the Ollama address and `GM_MODEL_ID` to a model that supports tools: it has no recommended model |
 
-**A model for each agent answered in game.** Support, the Game Master and the Sandbox each have
+**A model for each agent answered in game.** Support and the Game Master (on Core3, the mode `staff`) each have
 "Its model" on their tab of the Agents page: a provider, a model and an effort of the agent's own, a
 **Try it**, and the model recommended for that agent. Without one, the agent's turns use
 **Answering a player in game**, as every turn did before. The Game Master's model also answers for
@@ -272,7 +271,7 @@ Game Master name set to words only runs on the Game Master's model too.
 | Agent | Recommended with an Anthropic key | With only an xAI key | Why |
 |---|---|---|---|
 | Support | `claude-haiku-5-5`, effort low | `grok-4.3` | Lookups and a plan a person approves |
-| Sandbox | `claude-haiku-5-5`, effort low | `grok-4.3` | Typed calls on the asker, inside caps |
+| Game Master on Core3 (`staff`) | `claude-haiku-5-5`, effort low | `grok-4.3` | Typed calls on the asker, inside caps |
 | Game Master | `claude-sonnet-5-5`, effort low | `grok-4.7` | It writes quests and improvises characters' lines alone, read by nobody before they run |
 
 The list is `RECOMMENDED_AGENTS` in `apps/studio/src/studio/models.py`
@@ -514,8 +513,11 @@ start in a day" (60 by default) while the Game master agent is on. Switch the na
 requests from players; events still reach it. A person's decision on a call a turn asked for, and
 a player's answer in a window a turn opened, start a turn in that turn's lane, for any mode.
 
-**Names for the team.** Bind a name to the **Sandbox** (the `staff` mode) for "The server's team" (GM, for the
-team's own requests: move me, give me this, spawn these around me, on the one who asked only). The
+**Names for the team.** Players and the team reach the **Game Master** by one name (`gm` on a new
+server, #510): what one asks for themselves (move me, give me this, spawn these around me) is held
+by the Rules' "What a player may ask for themselves", and a call for another player or for everyone
+by their own switches. A name for "The server's team" bound to the Game Master marks its senders as
+the team. The
 Writer is not reached from the game (#327): the team writes lore, stories and arcs in the Studio, and a
 name kept for it from before is switched off. The game writes tells for one name until
 its chat server takes a list (issue #200); until then choose which one name the game's

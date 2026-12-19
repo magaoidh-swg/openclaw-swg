@@ -205,7 +205,9 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
   async function aloneDecision(role: string, t: Ticket, calls: readonly PlannedCall[], asker: string | undefined, turn: number | undefined, signal?: AbortSignal) {
     const s = await o.store();
     const nowMs = now();
-    const name = turn !== undefined ? (await s.getTurn(turn).catch(() => undefined))?.name : undefined;
+    // the turn as the store keeps it: its name, and whether a player asked for it (#510); never the token's character alone
+    const row = turn !== undefined ? await s.getTurn(turn).catch(() => undefined) : undefined;
+    const name = row?.name;
     const rows = (await s.approvals({ role, unasked: true, since: dayStart(nowMs), limit: 500 })).filter((a) => a.tool === "ticket" && a.state === "done");
     const today: AloneToday[] = [];
     for (const a of rows) {
@@ -221,6 +223,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
     return planAlone({
       mode: role,
       ...(asker !== undefined ? { asker } : {}),
+      asked: row?.asked === true && row.player === asker,
       ...(name ? { name } : {}),
       player: t.player,
       calls,
