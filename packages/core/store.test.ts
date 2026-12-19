@@ -9,10 +9,7 @@ import { checkContent } from "./content.ts";
 import { describeUrl, MIGRATION_IDS, numbered, openStore, RETIRED_KINDS, SCHEMA_VERSION, sharedStore, storyId, waitForStore, STORY_ID, type Content, type ContentKind, type ContentState, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 import type { TellName } from "./route.ts";
-import { OFFICIAL, rulesetFrom, SWITCH_IDS, type Switches } from "./ruleset.ts";
-
-/** What store migration 43 writes for a server that had saved the Relaxed of before 0.49 (a merged migration never changes). */
-const RELAXED_BEFORE: Switches = { forSelf: "everyone", forOthers: "nobody", forWorld: "everyone", askedGifts: "yes", byHand: "free", adminLevel: "yes", agentGives: "anything", caps: "held", code: "on", rehearsals: "on", testList: "free" };
+import { OFFICIAL, rulesetFrom, TESTING } from "./ruleset.ts";
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -912,11 +909,12 @@ if (url) {
   });
 
   describe("migration 43 on PostgreSQL", () => {
-    it("reads a saved Relaxed as Developer, every switch as it was, and leaves every other ruleset alone", async () => {
+    it("leaves saved rulesets alone, including removed profiles", async () => {
       const { default: pg } = await import("pg");
       const admin = new pg.Client({ connectionString: url });
       await admin.connect();
-      const schemas = ["relaxed", "official", "none"].map((n) => `rn_${n}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
+      const values = ["relaxed", "developer", "official", "custom", undefined];
+      const schemas = values.map((n) => `rn_${n ?? "none"}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
       const at = (schema: string) => {
         const there = new URL(url);
         there.searchParams.set("options", `-c search_path=${schema}`);
@@ -926,19 +924,15 @@ if (url) {
         for (const [i, schema] of schemas.entries()) {
           await admin.query(`create schema ${schema}`);
           const s0 = await openStore({ databaseUrl: at(schema) });
-          const value = ["relaxed", "official", undefined][i];
+          const value = values[i];
           if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
           await s0.close();
-          // a store from before #426 has neither 43 nor 47 (#510), which writes 43's switch sandbox out as today's
-          await admin.query(`delete from ${schema}.schema_migration where id in (43, 47)`);
-          await admin.query(`alter table ${schema}.turn drop column asked`);
+          await admin.query(`delete from ${schema}.schema_migration where id = 43`);
           // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
           expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44)`)).rows.map((r) => Number(r.id))).toEqual([44]);
           const s = await openStore({ databaseUrl: at(schema) });
           expect((await admin.query(`select id from ${schema}.schema_migration where id in (43, 44) order by id`)).rows.map((r) => Number(r.id))).toEqual([43, 44]);
-          if (value === "relaxed") await expectRenamed(s);
-          else if (value) await expectNotRenamed(s, value);
-          else expect(await s.settings()).toEqual({});
+          await expectUnchangedRuleset(s, value);
           await s.close();
         }
       } finally {
@@ -1145,19 +1139,14 @@ async function expectTemplatesArchived(s: Store, before: Map<string, Content>): 
   expect(after.get("st-approved")).toMatchObject({ version: 2, text: "Second words.", scope: { planets: ["naboo"] } });
 }
 
-/** Migration 43 (#426): a saved `relaxed` is `custom` with every switch written out as Relaxed set it and the caps held, who chose it and when kept, and a row that says what it had. */
-async function expectRenamed(s: Store): Promise<void> {
+/** Migration 43 keeps the saved row and adds no switches. Removed names fall back to the configuration or Official. */
+async function expectUnchangedRuleset(s: Store, value: string | undefined): Promise<void> {
   const saved = await s.settings();
-  const kept = { by: "operator", updated: "2026-12-01T10:00:00.000Z" };
-  expect(saved.ruleset).toEqual({ value: "custom", ...kept });
-  for (const id of SWITCH_IDS) expect(saved[`ruleset.${id}`]).toEqual({ value: RELAXED_BEFORE[id], ...kept });
-  // what 43 wrote as sandbox is what a player may ask for themselves since 47 (#510)
-  expect(saved["ruleset.sandbox"]).toBeUndefined();
-  expect(saved["ruleset.was"]).toMatchObject({ value: "relaxed", by: "upgrade" });
-  expect(saved["ruleset.was"]?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
-  // read as the Custom it wrote; the row ruleset.was is read by nothing since #511
-  expect(rulesetFrom(saved)).toEqual({ ruleset: "custom", switches: RELAXED_BEFORE, from: "saved", by: "operator", at: kept.updated });
-  expect(rulesetFrom({ ruleset: { value: "relaxed", ...kept } }).switches).toEqual(OFFICIAL);
+  expect(saved).toEqual(value ? { ruleset: { value, by: "operator", updated: "2026-12-01T10:00:00.000Z" } } : {});
+  if (value === "relaxed" || value === "developer") {
+    expect(rulesetFrom(saved)).toEqual({ ruleset: "official", switches: OFFICIAL, from: "unset" });
+    expect(rulesetFrom(saved, { ruleset: "testing" })).toEqual({ ruleset: "testing", switches: TESTING, from: "configuration", configured: "testing" });
+  }
 }
 
 /** Rows as the release before #510 left them: the Sandbox's agent, its names, its switch, its policy, its tools switched off, a turn. */
@@ -1218,13 +1207,6 @@ async function expectSandboxMerged(s: Store, o: { core3?: boolean; sandboxOff?: 
   expect((await s.turns({ player: "kira", limit: 5 })).map((t) => t.asked)).toEqual([false]);
   const { turn } = await s.queueTurn({ kind: "tell", name: "GM", mode: "gamemaster", player: "mira", lane: "gm:mira", tell: 2, text: "heal me", asked: true }, T47);
   expect((await s.getTurn(turn.n))?.asked).toBe(true);
-}
-
-/** Any other saved ruleset is left as it was by migration 43, and gets no row. */
-async function expectNotRenamed(s: Store, value: string): Promise<void> {
-  const saved = await s.settings();
-  expect(saved.ruleset).toEqual({ value, by: "operator", updated: "2026-12-01T10:00:00.000Z" });
-  expect(saved["ruleset.was"]).toBeUndefined();
 }
 
 /**
@@ -1407,18 +1389,15 @@ describe("store helpers", () => {
     await s.close();
   }, 30_000);
 
-  it("reads a saved Relaxed as Developer, every switch as it was, and leaves every other ruleset alone (migration 43)", async () => {
+  it("leaves saved rulesets alone, including removed profiles (migration 43)", async () => {
     const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
-    for (const value of ["relaxed", "official", "custom", undefined]) {
+    for (const value of ["relaxed", "developer", "official", "custom", undefined]) {
       const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "ruleset.db");
       const s0 = await openStore({ file: f });
-      // as the release before #426 saved it
       if (value) await s0.setSetting("ruleset", value, "operator", "2026-12-01T10:00:00.000Z");
       await s0.close();
       const db = new sqlite.DatabaseSync(f);
-      // a store from before #426 has neither 43 nor 47 (#510), which writes 43's switch sandbox out as today's
-      db.exec("delete from schema_migration where id in (43, 47)");
-      db.exec("alter table turn drop column asked");
+      db.exec("delete from schema_migration where id = 43");
       // 43 arrives after 44 (#441 was released first): a store that has applied 44 and not 43 still applies 43
       expect(db.prepare("select id from schema_migration where id in (43, 44)").all().map((r) => Number(r.id))).toEqual([44]);
       db.close();
@@ -1426,15 +1405,8 @@ describe("store helpers", () => {
       const after = new sqlite.DatabaseSync(f);
       expect(after.prepare("select id from schema_migration where id in (43, 44) order by id").all().map((r) => Number(r.id))).toEqual([43, 44]);
       after.close();
-      if (value === "relaxed") await expectRenamed(s);
-      else if (value) await expectNotRenamed(s, value);
-      else expect(await s.settings()).toEqual({});
-      // a second start changes nothing: a person who chooses Relaxed after the upgrade keeps Relaxed
-      await s.setSetting("ruleset", "relaxed", "operator", "2026-12-18T10:00:00.000Z");
+      await expectUnchangedRuleset(s, value);
       await s.close();
-      const again = await openStore({ file: f });
-      expect((await again.settings()).ruleset).toMatchObject({ value: "relaxed", updated: "2026-12-18T10:00:00.000Z" });
-      await again.close();
     }
   }, 30_000);
 

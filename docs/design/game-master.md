@@ -172,9 +172,8 @@ The profiles are by the kind of server, and each switch is decided by who a call
 
 Two things hold under every profile (`ALWAYS_HELD`): a change to a protected character that someone
 else asked for, or that an agent made with nobody asking, waits for a person (below); and everything
-given is recorded. The Relaxed and Developer of before #511 are gone, with no upgrade: a saved row or a
-configuration that names one is no profile, so Official stands until a person chooses (the service says
-so in its log at the start, `unknownRulesetNote`), and the store may be reset. The character builder
+given is recorded. A saved name outside the four profiles falls back to the configured profile, or
+Official if none is valid. The character builder
 (a game started with it on hands out what a player picks) fits a profile where every player may ask for
 themselves and gifts are given when asked (`builderFits`): Home says so in its line about the builder,
 and each card of the Rules page says which game it fits.
@@ -436,12 +435,10 @@ audit report (#333), not prevented.
   admin level counts, anything an agent's tools give, code on, rehearsals off, the test list as any
   setting. It is written only into a store that holds something already; a fresh store gets no row,
   reads as Official, and a person chooses.
-- **A server that had chosen the Relaxed of up to 0.49** (store migration 43, kept as it ran) is
-  Custom with every switch written out as it was. Nothing reads its row `ruleset.was` any more (#511).
-- **A profile that is gone** (`relaxed` or `developer`, saved or configured, #511) is no profile: the
-  saved row is read as nothing saved, the configuration's value as nothing configured, so Official
-  stands until a person chooses one on the Rules page. The service says so in its log at the start
-  (`unknownRulesetNote`). There is no migration: no backwards compatibility, and the store may be reset.
+- **A removed profile** (`relaxed` or `developer`, #511) is ignored. Migration 43 performs no
+  settings rewrite. If the saved profile is unknown, the configured profile applies, or Official
+  if the configuration has no valid profile. The service names the unknown value in its startup
+  log. Choosing a profile on the Rules page saves a valid profile.
 - **The reward caps and budgets** (`caps`) are asked by every place that cuts, parks or refuses for a
   size (`capsHeld`): the gift keeper's reward table and budgets (`holdToBudget`), the cap of credits and
   of objects in one grant, a plan's reward checks at its draft, an arc's budget at its approval, its
@@ -1859,7 +1856,7 @@ support fix moved their belongings to.
 | Who keeps it? | The game, with the character. It survives a restart of the game and of the service, and stays until it is removed |
 | How is it undone? | It is in the journal with the waypoint's id. `undo` (or `player action=waypoint_remove` with the id) removes that waypoint through the same verb |
 | Can it remove a player's own waypoint? | No. The game cannot tell them apart, so the service takes back only an id its journal says it gave to that character |
-| Who may give one? | The developer and QA (test characters); the game master; support only as a call of a ticket's approved plan, like every change of its. A protected character's waits for a person |
+| Who may give one? | The developer, QA for test characters, the Game Master, and Support through a ticket's approved plan. A protected character's own request follows the rule for what a player may ask for themselves. Other gifts to it are held for approval |
 | Is the place checked? | Not as a place to stand: a waypoint may point at a roof or across a river. The planet is one of the twelve a quest can name, and the point is on the map |
 
 ### A tell's way in
@@ -2003,7 +2000,7 @@ the call ("what story acts on cannot be read now"): nothing is decided on a gues
 | Tool | What the service reads | How it is held |
 |---|---|---|
 | `story action=start` | The character the plan is for (`for`), when the call names none; whether any quest or branch of it can put creatures that fight into the world (a hunt that spawns them, or a scene whose cast fights or ambushes: `stagesFight` in `storyrun.ts`); whether its quests pay, a reward to choose included | Who it is for, as a named character is (a protected one waits for a person, whoever starts it). A story that can stage a fight is `staged`: anyone can fight what it spawns, as with `spawn`. One whose quests pay is a gift (`askedGifts`), its rewards held to the budgets with the game's own experience for each quest |
-| `story action=restage`, `close` | The run's character (or the kept record's), its story, that it is running (`existing`), and for `restage` the step it would set up again (`runner.restaged`) | Who it is for, and a protected character's waits for a person. A restage is classed by that step alone: one that stages a fight is `staged`, story work in the turn its own story woke; one that completes its task by itself (a plain message on a bridge without the OK window, or a journal that holds the game's own window; a scene with nobody to defeat: `stepCompletes`) is held as `chronicle action=advance` is, a request and a gift. `close` of a running story goes through the runner (`runner.end`): first its quest's promises are let go and its record marked ended, so a completion that still comes pays nothing more; then the run is ended, what it placed is taken out, and its quest is abandoned in the journal. The answer says the quest is out of the journal only when the game's result says so; otherwise it is kept and taken out at the player's next login, until the game says it is |
+| `story action=restage`, `close` | The run's character (or the kept record's), its story, that it is running (`existing`), and for `restage` the step it would set up again (`runner.restaged`) | The service checks who the story is for. A protected character's own request follows the rule for what a player may ask for themselves. Other changes to its story are held for approval. A restage is classed by that step alone: one that stages a fight is `staged`, story work in the turn its own story woke; one that completes its task by itself (a plain message on a bridge without the OK window, or a journal that holds the game's own window; a scene with nobody to defeat: `stepCompletes`) is held as `chronicle action=advance` is, a request and a gift. `close` of a running story goes through the runner (`runner.end`): first its quest's promises are let go and its record marked ended, so a completion that still comes pays nothing more; then the run is ended, what it placed is taken out, and its quest is abandoned in the journal. The answer says the quest is out of the journal only when the game's result says so; otherwise it is kept and taken out at the player's next login, until the game says it is |
 | `actor` | The character and the story its scene placed it for (`actor:<oid>`, `existing`) | Who it was placed for, even when the call names no target. The row holds for the game's run it was placed in (the game's start mark) and the scene's minutes, and is removed when the actor is defeated, expires or is taken out (undo, stop everything, the runner): an object id the game gives again after a restart is nobody's. An actor with no row standing is refused in a turn: whom it acts on is not known. `do=react when=near then=attack` is refused for every role but the developer: it would fight whoever walks by, a protected character too, when no call of the service is made; a fight starts with `do=attack target=`, or answers an attacker (`when=attacked`, `half`, `low`) |
 | `chronicle action=advance`, `abandon` | Nothing more | A request (`forSelf`, only in a turn a player asked). `advance` may complete the quest, whose completion pays: a gift. Advancing a quest this server did not write waits for a person while the caps are held: what the game pays for it cannot be read |
 | `chronicle action=create` | Nothing more (its rewards, a reward to choose included, say that it is a gift) | Story work. The whole chain is held to the budgets, each quest's rewards and the game's own experience for completing it, and promised: the first quest's under `chronicle:<oid>`, its follow-ups' under `chronicle:<oid>:then`, dropped when the first is abandoned and written again for the next quest when it starts |

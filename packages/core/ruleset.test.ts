@@ -1,7 +1,7 @@
 // The ruleset (issue #322): what is read from the rows, what a change writes, and which changes loosen. The profiles by
 // the kind of server (#511): Official, Personal, Testing and Custom.
 import { describe, expect, it } from "vitest";
-import { ALWAYS_HELD, builderFits, changeLine, capsHeld, linesOf, loosened, OFFICIAL, PERSONAL, planRuleset, PRESETS, RulesetProblem, RULESETS, RULESET_WORDS, rulesetConfig, rulesetFrom, SWITCH_GROUPS, SWITCHES, SWITCH_IDS, TESTING, unknownRulesetNote, type SettingRow, type SwitchDef } from "./ruleset.ts";
+import { ALWAYS_HELD, builderFits, changeLine, capsHeld, linesOf, loosened, OFFICIAL, PERSONAL, planRuleset, PRESETS, RulesetProblem, RULESETS, RULESET_WORDS, rulesetConfig, rulesetFrom, SWITCH_GROUPS, SWITCHES, SWITCH_IDS, TESTING, unknownRulesetNote, unknownSavedRulesetNote, type SettingRow, type SwitchDef } from "./ruleset.ts";
 import { CUSTOM_BASE } from "./ruleset.fixture.ts";
 import { webRuleset } from "./ruleset-now.ts";
 
@@ -48,6 +48,15 @@ describe("the ruleset as it stands", () => {
     for (const v of ["relaxed", "developer", "lenient"]) {
       expect(unknownRulesetNote(v)).toBe(`The configuration's ruleset (SWG_MCP_RULESET) is "${v}", which is no profile: the profiles are official, personal, testing, custom. Until a person chooses one on the Rules page, Official stands.`);
     }
+  });
+
+  it("names an unknown saved profile and the effective fallback in the startup log", () => {
+    const saved = (value: string) => ({ ruleset: { value, by: "operator", updated: "T" } });
+    expect(unknownSavedRulesetNote({}, {})).toBeUndefined();
+    for (const profile of RULESETS) expect(unknownSavedRulesetNote(saved(profile), {})).toBeUndefined();
+    expect(unknownSavedRulesetNote(saved("relaxed"), {})).toBe('The saved ruleset is "relaxed", which is no profile. Official is in force until a person chooses a profile on the Rules page.');
+    expect(unknownSavedRulesetNote(saved("developer"), { ruleset: "testing" })).toBe('The saved ruleset is "developer", which is no profile. Testing is in force until a person chooses a profile on the Rules page.');
+    expect(unknownSavedRulesetNote(saved("unknown\nprofile"), { ruleset: "personal" })).toContain('"unknown\\nprofile"');
   });
 
   it("orders every switch's values strictest first: Official sets the first but for what touches everyone, Personal the last", () => {

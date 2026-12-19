@@ -4,6 +4,7 @@
 import { CUSTOM_BASE } from "../../packages/core/ruleset.fixture.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
+import { createTurnDesk } from "../../packages/core/desk.ts";
 import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { offeredNow, runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { withModeApprovals } from "../../packages/core/mode-approvals.ts";
@@ -13,7 +14,7 @@ import { classGaps, insideModes, limitProblems, limitsText } from "../../package
 import { groupOf, mustStay, switchedOffRefusal } from "../../packages/core/agent-tools.ts";
 import { narrowed } from "../../packages/core/agent-tools-now.ts";
 import { sharedStore } from "../../packages/core/store.ts";
-import { laneOf } from "../../packages/core/turns.ts";
+import { laneOf, limitsOf } from "../../packages/core/turns.ts";
 import { madeUpCore3, type MadeUpCore3 } from "./fake-core3.ts";
 import { UNASKED } from "./held.ts";
 import { BOOK, changesSomething, CLASSES, DEVELOPER, MODES, PARAMETERS, roleOptions, STAFF } from "./roles.ts";
@@ -51,11 +52,27 @@ async function boot(prepare: (g: MadeUpCore3) => void = () => undefined, more: R
   const { options, approvals } = withModeApprovals(BOOK, plain, settings, { context });
   const staff = roleOptions(options, STAFF, context);
   const store = () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
-  let n = 0;
+  const now = "2026-12-11T00:00:00.000Z";
+  await (await store()).saveTellName({ name: "Holo", mode: "staff", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) }, "operator", now);
+  const desk = createTurnDesk({
+    store,
+    agentOf: async () => ({ id: "staff", name: "Game Master", role: "staff" }),
+    view: () => staff,
+    prompt: () => "",
+    sendTell: async () => undefined,
+    notices: { ackAfterMs: 0, stillWorkingMs: 0 },
+    now: () => Date.parse(now),
+  });
   /** A call in a turn of the runner that `asker` started: the service says who asked, never the model. */
   const inTurn = async (asker: string, tool: string, args: Record<string, unknown>) => {
-    const { turn } = await (await store()).queueTurn({ kind: "tell", name: "Holo", mode: "staff", player: asker, lane: laneOf("Holo", asker), text: "asked", asked: true }, "2026-12-11T00:00:00.000Z");
-    return runTool(staff, tool, args, { id: `t${++n}`, client: "runner", asker, turn: turn.n, asked: true });
+    await (await store()).queueTurn({ kind: "tell", name: "Holo", mode: "staff", player: asker, lane: laneOf("Holo", asker), text: "asked", asked: true }, now);
+    const t = await desk.claim();
+    const opened = t && await desk.open(t.token);
+    if (!opened || "refused" in opened) throw new Error("the turn's token opened nothing");
+    const { options, ...by } = opened;
+    const result = await runTool(options, tool, args, { ...by, id: `t${opened.turn}`, client: "runner" });
+    await desk.report(opened.turn, { state: "done" });
+    return result;
   };
   return { game, settings, options, staff, approvals, store, inTurn };
 }
@@ -247,23 +264,21 @@ describe("the staff mode in a turn", () => {
 
   it("holds what a protected character asks for itself by the Rules, as anyone's: done where they let it, refused where they do not, never parked (#511)", async () => {
     const owner = (g: MadeUpCore3) => g.online.set("Owner", { zone: "tatooine", x: 0, y: 0, cash: 0, items: [] });
-    // the team asks for themselves (Custom), and the owner is on the team: revived and given, nothing waits
-    const { game, inTurn, store } = await boot(owner);
-    expect((await inTurn("owner", "player", { action: "revive", player: "Owner" })).text).not.toMatch(/waiting for approval|^error/);
-    expect((await inTurn("owner", "grant", { kind: "credits", player: "Owner", amount: 100 })).text).not.toMatch(/waiting for approval|^error/);
-    expect(game.online.get("Owner")!.cash).toBe(100);
-    expect(await (await store()).approvals({})).toEqual([]);
-    // under Testing too, the admin playing on a test server
-    const testing = await boot(owner, { ruleset: "testing" });
-    expect((await testing.inTurn("owner", "player", { action: "revive", player: "Owner" })).text).not.toMatch(/waiting for approval|^error/);
+    for (const ruleset of ["custom", "testing", "personal"]) {
+      const { game, inTurn, store } = await boot(owner, { ruleset });
+      expect((await inTurn("owner", "player", { action: "revive", player: "Owner" })).text).not.toMatch(/waiting for approval|^error/);
+      expect((await inTurn("owner", "grant", { kind: "credits", player: "Owner", amount: 100 })).text).toBe("Owner is given 100 credits (cash; they had 0).");
+      expect(game.online.get("Owner")!.cash).toBe(100);
+      expect(await (await store()).approvals({})).toEqual([]);
+      // Core3's Game Master can act on its asker only.
+      expect((await inTurn("ann", "player", { action: "revive", player: "Owner" })).text).toMatch(/acts on ann only/);
+    }
     // under Official nobody asks for themselves, the protected character included: refused with the rule, not parked
     const official = await boot(owner, { ruleset: "official" });
     const refused = await official.inTurn("owner", "player", { action: "revive", player: "Owner" });
     expect(refused.text).toContain('the rule "What a player may ask for themselves" (Nobody) of this server\'s ruleset (Official) lets nobody ask for it');
     expect(official.game.console).toEqual([]);
     expect(await (await official.store()).approvals({})).toEqual([]);
-    // another player's turn never reaches it: this role acts on the one who asked alone
-    expect((await testing.inTurn("ann", "player", { action: "revive", player: "Owner" })).text).toMatch(/acts on ann only/);
   });
 
   it("gives an item the scripts define, refuses one they do not and every terminal", async () => {

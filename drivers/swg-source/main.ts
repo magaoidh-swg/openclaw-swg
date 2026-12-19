@@ -27,7 +27,7 @@
  */
 import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
 import { agentToolsPlan, agentToolsView, saveAgentTools, toolsHeldOff } from "../../packages/core/agent-tools-now.js";
-import { capsHeld, unknownRulesetNote } from "../../packages/core/ruleset.js";
+import { capsHeld, unknownRulesetNote, unknownSavedRulesetNote } from "../../packages/core/ruleset.js";
 import { tellRules } from "../../packages/core/route.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
@@ -204,6 +204,8 @@ async function main(): Promise<void> {
   // The store must be migrated before agents, inbox workers or clocks can use it.
   const startupStore = await waitForStore(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings));
   console.error(`[swg-gamemaster] store: ${startupStore.kind} (${startupStore.where})`);
+  const unknownSaved = unknownSavedRulesetNote(await startupStore.settings(), settings);
+  if (unknownSaved) console.error(`[swg-gamemaster] ${unknownSaved}`);
   // A call a person approved that was still running when the service stopped: it is not run again.
   const interrupted = await approvals.recover();
   if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);

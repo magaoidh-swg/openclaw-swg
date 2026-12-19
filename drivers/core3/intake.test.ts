@@ -138,7 +138,8 @@ async function boot(o: { answers?: boolean; level?: number; events?: string[]; e
     if (!t) return undefined;
     const opened = await desk.open(t.token);
     if (!opened || "refused" in opened) throw new Error("the turn's token opened nothing");
-    const call = (tool: string, args: Record<string, unknown>) => runTool(opened.options, tool, args, { id: `${t.n}-${tool}`, client: "runner", asker: opened.asker, turn: opened.turn, ...(opened.agent ? { agent: opened.agent } : {}) });
+    const { options, ...by } = opened;
+    const call = (tool: string, args: Record<string, unknown>) => runTool(options, tool, args, { ...by, id: `${t.n}-${tool}`, client: "runner" });
     return { t, opened, call };
   };
   return { rest, game, settings, store, desk, intake, claim, agents, chat, server, logged };

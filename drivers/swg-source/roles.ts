@@ -198,7 +198,7 @@ export const ROLES: readonly Role[] = [
       counts: [{ tool: "world", action: "place", perDay: 3, words: "world changes placed by hand" }],
     },
     acts: "anyone",
-    actsText: "The one who asked, another player or everyone, as the server's Rules allow; any player as story. A protected character waits for a person, but for what it asked for itself.",
+    actsText: "The one who asked, another player or everyone, as the server's Rules allow, and any player in a story. A protected character's own request follows the rule for what a player may ask for themselves. Other changes to it are held for approval.",
     was: ["director", "stage"],
     // Its turns are started by a tell to one of its names, and by the game's events (issue #211).
     inside: true,

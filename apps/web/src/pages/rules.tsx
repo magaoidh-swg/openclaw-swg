@@ -110,6 +110,7 @@ export function Choice({ v: all, onSaved }: { v: RulesView; onSaved: (v: RulesVi
                       </li>
                     ))}
                   </ul>
+                  <p className="text-xs text-muted-foreground">Restarts, dangerous code, and changes to another player's protected character carry approval reasons under every profile, which a Developer key set to “Nothing waits” skips.</p>
                 </div>
               ) : null}
               {button ? (

@@ -47,9 +47,9 @@ export const RULESET_WORDS: Record<Ruleset, { label: string; means: string; buil
 /**
  * What no profile lifts, Personal included: the Rules page lists it on the Personal card. A protected character is
  * guarded against others: another player's request that touches it, and an agent acting on it with nobody asking (#511).
- * What it asks for itself, in a turn its own tell started, is held by `forSelf` as anyone's is. Held by each driver's
- * guard of its protected characters (`ownRequest` in packages/core/approvals.ts) and by the gift keeper
- * (packages/core/gifts.ts), never by a switch.
+ * What it asks for itself in a turn that its own tell started or that continues its tell follows `forSelf`.
+ * Each driver's protected-character guard checks `ownRequest` (packages/core/approvals.ts).
+ * The gift keeper (packages/core/gifts.ts) records gifts under every profile.
  */
 export const ALWAYS_HELD: readonly string[] = ["A change to a protected character that someone else asked for, or nobody did, waits for a person", "Everything given is recorded"];
 
@@ -116,7 +116,7 @@ export const SWITCHES = [
     values: [
       { value: "nobody", label: "Nobody", means: "An agent asked by a player acts on that player only: a call that names anyone else is refused.", refuses: "Requests that touch another player" },
       { value: "team", label: "The team", means: "A member of the team may ask for something that touches another player; any other player is refused.", allows: "Requests that touch another player, from the team" },
-      { value: "everyone", label: "Everyone", means: "Any player may ask for something that touches another player. A protected character still waits for a person.", allows: "Requests that touch another player, from every player" },
+      { value: "everyone", label: "Everyone", means: "Any player may ask for something that touches another player. A change requested for another player's protected character is held for approval.", allows: "Requests that touch another player, from every player" },
     ],
     whenRefused: "The agent is told which rule refused the call, and tells the player. Nothing waits for approval.",
     heldWhere: "On every call of an agent in a turn a player started.",
@@ -292,6 +292,14 @@ export function unknownRulesetNote(ruleset: unknown): string | undefined {
   if (isRuleset(typeof ruleset === "string" ? ruleset.trim().toLowerCase() : ruleset)) return undefined;
   return `The configuration's ruleset (SWG_MCP_RULESET) is ${JSON.stringify(String(ruleset).slice(0, 40))}, which is no profile: the profiles are ${RULESETS.join(", ")}. Until a person chooses one on the Rules page, Official stands.`;
 }
+
+/** What the service logs at startup when the saved profile no longer exists. */
+export function unknownSavedRulesetNote(saved: Readonly<Record<string, SettingRow>>, config: RulesetConfig): string | undefined {
+  const row = saved[RULESET_KEY];
+  if (!row || isRuleset(row.value)) return undefined;
+  const { ruleset } = rulesetFrom(saved, config);
+  return `The saved ruleset is ${JSON.stringify(row.value.slice(0, 40))}, which is no profile. ${RULESET_WORDS[ruleset].label} is in force until a person chooses a profile on the Rules page.`;
+}
 export const isRuleset = (v: unknown): v is Ruleset => typeof v === "string" && (RULESETS as readonly string[]).includes(v);
 
 const def = (id: SwitchId): SwitchDef => SWITCHES.find((s) => s.id === id) as SwitchDef;
@@ -355,8 +363,7 @@ export function rulesetConfig(ruleset: unknown, rules: unknown): RulesetConfig {
 }
 
 /**
- * The ruleset as it stands: what was saved, else the configuration's, else Official: nothing chosen reads as the
- * strictest, and so does a saved row that names no profile of today (Relaxed and Developer went in #511).
+ * The ruleset as it stands: a valid saved profile, else the configuration's, else Official.
  */
 export function rulesetFrom(saved: Readonly<Record<string, SettingRow>>, config: RulesetConfig = {}): RulesetNow {
   const configured = config.ruleset ? { configured: config.ruleset } : {};
