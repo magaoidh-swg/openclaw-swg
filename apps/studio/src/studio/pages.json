@@ -1273,7 +1273,8 @@
                             "hunt",
                             "find",
                             "scene",
-                            "choice"
+                            "choice",
+                            "notice"
                           ]
                         },
                         "title": {
@@ -1315,6 +1316,40 @@
                         "creature": {
                           "type": "string",
                           "description": "hunt: the creature to defeat (catalog kind=creature)."
+                        },
+                        "notice": {
+                          "type": "string",
+                          "enum": [
+                            "task",
+                            "group",
+                            "collection"
+                          ],
+                          "description": "notice: what the game is to notice. task: a step of one of the game's own ground quests completed (quest, task). group: the player in a group with another player present (with, or anyone). collection: a collection slot of the player's reaching a value (slot, value)."
+                        },
+                        "quest": {
+                          "type": "string",
+                          "description": "notice: with notice=task, one of the game's own ground quests (catalog kind=quest), such as quest/naboo_theed_herald."
+                        },
+                        "task": {
+                          "type": [
+                            "string",
+                            "integer"
+                          ],
+                          "description": "notice: with notice=task, the quest's step, its number from 0 to 15 or its TASK_NAME."
+                        },
+                        "with": {
+                          "type": "string",
+                          "description": "notice: with notice=group, another character's first name who must be in the group, within 100 m. Leave it out for anyone."
+                        },
+                        "slot": {
+                          "type": "string",
+                          "description": "notice: with notice=collection, a collection slot the game shows players (collection action=status lists a collection's slots)."
+                        },
+                        "value": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000,
+                          "description": "notice: with notice=collection, the value to reach. Default: the slot's top (complete)."
                         },
                         "count": {
                           "type": "integer",
@@ -1523,7 +1558,8 @@
                                         "go",
                                         "hunt",
                                         "find",
-                                        "scene"
+                                        "scene",
+                                        "notice"
                                       ]
                                     },
                                     "title": {
@@ -1565,6 +1601,40 @@
                                     "creature": {
                                       "type": "string",
                                       "description": "hunt: the creature to defeat (catalog kind=creature)."
+                                    },
+                                    "notice": {
+                                      "type": "string",
+                                      "enum": [
+                                        "task",
+                                        "group",
+                                        "collection"
+                                      ],
+                                      "description": "notice: what the game is to notice. task: a step of one of the game's own ground quests completed (quest, task). group: the player in a group with another player present (with, or anyone). collection: a collection slot of the player's reaching a value (slot, value)."
+                                    },
+                                    "quest": {
+                                      "type": "string",
+                                      "description": "notice: with notice=task, one of the game's own ground quests (catalog kind=quest), such as quest/naboo_theed_herald."
+                                    },
+                                    "task": {
+                                      "type": [
+                                        "string",
+                                        "integer"
+                                      ],
+                                      "description": "notice: with notice=task, the quest's step, its number from 0 to 15 or its TASK_NAME."
+                                    },
+                                    "with": {
+                                      "type": "string",
+                                      "description": "notice: with notice=group, another character's first name who must be in the group, within 100 m. Leave it out for anyone."
+                                    },
+                                    "slot": {
+                                      "type": "string",
+                                      "description": "notice: with notice=collection, a collection slot the game shows players (collection action=status lists a collection's slots)."
+                                    },
+                                    "value": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 1000000,
+                                      "description": "notice: with notice=collection, the value to reach. Default: the slot's top (complete)."
                                     },
                                     "count": {
                                       "type": "integer",
