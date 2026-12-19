@@ -3032,8 +3032,8 @@ describe("a reward with a choice (#402)", () => {
     const started = await server.gm.chronicle({ ...camp, story });
     expect(started).toContain('when it completes this server pays 500 credits and asks kira in a list window to choose one of "A medical stimpack" (item_stimpack_a_02_01), "Three hundred credits" (300 credits), "Combat experience" (2000 quest_combat xp), and pays the one chosen, with no agent needed');
     // promised: the rewards, then the option worth the most (an item counts 1,000; 300 credits 300; 2,000 xp 200)
-    expect(await gifts()).toEqual(['promised credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"']);
-    expect(await store.giftSum({ player: "kira" })).toBe(1500);
+    expect(await gifts()).toEqual(['promised credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"', `promised xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`]);
+    expect(await store.giftSum({ player: "kira" })).toBe(1500 + 1485);
     expect(asks()).toEqual([]);
 
     await server.gm.gameEvents([event("complete")]);
@@ -3045,8 +3045,8 @@ describe("a reward with a choice (#402)", () => {
     await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1, text: "Three hundred credits" })]);
     expect(grants()).toEqual(["credits 500", "credits 300"]);
     // the pick is recorded as given, and the promise that held the most valuable option is let go: the budgets count what was paid
-    expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
-    expect(await store.giftSum({ player: "kira" })).toBe(800);
+    expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`, 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
+    expect(await store.giftSum({ player: "kira" })).toBe(800 + 1485);
     const log = await server.gm.story({ action: "read", story });
     expect(log).toContain('"Eyes on the Camp" complete; rewards: 500 credits paid; the window to choose a reward was opened');
     expect(log).toContain('"Eyes on the Camp": kira chose "Three hundred credits"; paid');
@@ -3088,7 +3088,7 @@ describe("a reward with a choice (#402)", () => {
       // the first service sees the same answer: it is settled in the store, so it pays nothing
       await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 })]);
       expect(grants()).toEqual(["credits 500"]);
-      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', 'given static_item 1000 "Eyes on the Camp: chose "A medical stimpack""']);
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`, 'given static_item 1000 "Eyes on the Camp: chose "A medical stimpack""']);
     } finally {
       tick = T0;
     }
@@ -3107,8 +3107,8 @@ describe("a reward with a choice (#402)", () => {
       tick += 2 * 86_400_000;
       expect(await server.gm.sweepChoices()).toBe(1);
       expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": no reward was chosen in 14 days, so none is paid');
-      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"']);
-      expect(await store.giftSum({ player: "kira" })).toBe(500);
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`]);
+      expect(await store.giftSum({ player: "kira" })).toBe(500 + 1485);
       // an answer after that, and a login: nothing
       await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 0 }), login()]);
       expect(grants()).toEqual(["credits 500"]);
@@ -3175,7 +3175,7 @@ describe("a reward with a choice (#402)", () => {
       return { ...raw, raw: JSON.stringify(raw) };
     };
     // written with its choice, promised at the most valuable option
-    expect((await store.gifts({ player: "kira", states: ["promised"] })).map((g) => g.text)).toEqual(["The Lost Crate: the reward to choose"]);
+    expect((await store.gifts({ player: "kira", states: ["promised"] })).map((g) => g.text).sort()).toEqual(["The Lost Crate: the reward to choose", 'the game\'s own experience for completing "The Lost Crate"']);
     await server.gm.gameEvents([quest("task", { task: 1 }), quest("complete")]);
     expect(calls.filter((c) => c.method === "ask").map((c) => c.params.ask)).toEqual(["rc-700"]);
     await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 2 })]);
@@ -3238,7 +3238,7 @@ describe("a reward with a choice (#402)", () => {
         world.grantFails = true;
         await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
         expect(grants()).toEqual(["credits 500", "credits 300"]);
-        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"']);
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'promised static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`]);
         expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp": kira chose "Three hundred credits"; NOT paid (');
         expect(await server.gm.playerHistory({ player: "kira" })).toContain("REWARDS TO CHOOSE");
         world.grantFails = false;
@@ -3246,7 +3246,7 @@ describe("a reward with a choice (#402)", () => {
         await server.gm.gameEvents([heard()]);
         expect(rcWindows(asks)).toHaveLength(2);
         await server.gm.gameEvents([answerEvent("rc-700", "choice", { index: 1 })]);
-        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`, 'given credits 300 "Eyes on the Camp: chose "Three hundred credits""']);
       } finally {
         tick = T0;
       }
@@ -3268,7 +3268,7 @@ describe("a reward with a choice (#402)", () => {
       const { server, store, asks, gifts } = await made();
       await server.gm.chronicle({ ...camp });
       await server.gm.gameEvents([event("abandoned")]);
-      expect(await gifts()).toEqual(['dropped credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"']);
+      expect(await gifts()).toEqual(['dropped credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `dropped xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`]);
       await server.gm.gameEvents([login(), answerEvent("rc-700", "choice", { index: 0 })]);
       expect(rcWindows(asks)).toEqual([]);
       expect(await store.giftSum({ player: "kira" })).toBe(0);
@@ -3284,7 +3284,7 @@ describe("a reward with a choice (#402)", () => {
       await store.kvSet("chronicle:700", JSON.stringify({ ...record, choice: { ...record.choice, state: "answered", picked: 1 } }));
       expect((await gifts()).filter((g) => g.startsWith("promised"))).toHaveLength(1);
       expect(await server.gm.sweepChoices()).toBe(0);
-      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"']);
+      expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`]);
       expect(await store.kvPrefix("reward-choice:")).toEqual([]);
       expect(grants()).toEqual(["credits 500"]);
     });
@@ -3303,7 +3303,7 @@ describe("a reward with a choice (#402)", () => {
         expect(await server.gm.playerHistory({ player: "kira" })).toContain('"Three hundred credits" was chosen and is being paid');
         tick += 11 * 60_000;
         await server.gm.sweepChoices();
-        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"']);
+        expect(await gifts()).toEqual(['given credits 500 "Eyes on the Camp"', 'dropped static_item 1000 "Eyes on the Camp: the reward to choose"', `given xp 1485 "the game's own experience for completing \"Eyes on the Camp\""`]);
         expect(await server.gm.story({ action: "read", story })).toContain("was sent and its result never seen; it counts as paid and is not sent again");
         expect(grants()).toEqual(["credits 500"]);
       } finally {
@@ -3337,12 +3337,13 @@ describe("a reward with a choice (#402)", () => {
 
     it("a chain's follow-up quest with a choice: counted by the budgets when the chain is written, and paid once", async () => {
       const file = join(mkdtempSync(join(tmpdir(), "swg-choose-chain-")), "stories.db");
-      const { server, calls, world } = await boot(file, ["kira"], false, { budgetCharacterDay: 1400 });
+      const { server, calls, world } = await boot(file, ["kira"], false, { budgetCharacterDay: 4000 });
       const store = await sharedStore({ file }, {});
       world.manyQuests = true;
       const next = { title: "After the Camp", text: "Report to Dravis.", by: "Dravis", tasks: camp.tasks, rewards: [], choose: camp.choose };
-      // 500 credits now, and the follow-up's most valuable option (1,000): over a budget of 1,400 for the day
-      await expect(server.gm.chronicle({ ...camp, choose: undefined, then: next })).rejects.toThrow(/1,500 of 1,400 credits today/);
+      // 500 credits now, the game's own experience for completing each of the two quests (1,485 each at level 34, #543),
+      // and the follow-up's most valuable option (1,000): over a budget of 4,000 for the day, which the rest fits in
+      await expect(server.gm.chronicle({ ...camp, choose: undefined, then: next })).rejects.toThrow(/4,470 of 4,000 credits today/);
       expect(calls.filter((c) => c.method === "chronicle")).toEqual([]);
       const { server: roomy, calls: sent, world: game } = await boot(join(mkdtempSync(join(tmpdir(), "swg-choose-chain-")), "stories.db"), ["kira"]);
       game.manyQuests = true;

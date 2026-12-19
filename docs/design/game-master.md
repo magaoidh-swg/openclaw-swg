@@ -2007,7 +2007,7 @@ written). What is counted is what the game pays (#543):
   badge, and experience from the game's table `quest/quest_experience.tab` by the quest's level and tier,
   unless its level is below 1 or its tier below 0, when the row's own amount is paid; tier 0 pays none).
   Faction standing and the Civil War's points are not counted: no budget counts them. A quest whose tables
-  cannot be read waits for a person while the caps are held. A signal can finish the quest, so each one is
+  cannot be read is counted as one quest (a gift of kind `quest`) and waits for a person while the caps are held. A signal can finish the quest, so each one is
   counted as the whole quest, even when its step needs more signals; this holds for a call of an approved
   Support plan too.
 - **A reward to choose** (`choose`, #402): promised at the worth of its most valuable option, and the pick

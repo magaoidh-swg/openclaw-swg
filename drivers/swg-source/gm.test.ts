@@ -301,14 +301,16 @@ describe("inspect and quests", () => {
     await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "a b;c" })).rejects.toThrow(/needs signal_name/);
     await expect(server.gm.quest({ player: "kira", action: "signal", signal_name: "cb_pointer_sinis" })).rejects.toThrow(/needs name/);
     await expect(server.gm.quest({ player: "tobin", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).rejects.toThrow(/protected character/);
+    // this made-up game has no tables for the quest: what its signal may pay cannot be read, so a person decides (#543)
+    await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).rejects.toThrow(/pays what this server cannot read: the game's tables of quest\/corellia_cb_1_pointer cannot be read/);
     expect(quests()).toHaveLength(0);
-    const text = await server.gm.quest({ player: "kira", action: "signal", name: "quest/corellia_cb_1_pointer", signal_name: " cb_pointer_sinis " });
+    const text = await asPerson("operator", () => server.gm.quest({ player: "kira", action: "signal", name: "quest/corellia_cb_1_pointer", signal_name: " cb_pointer_sinis " }));
     expect(quests()[0]).toMatchObject({ method: "quest", params: { player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal: "cb_pointer_sinis" } });
     expect(text).toContain(result.detail);
     expect(text).toContain("journalled (not undoable)");
     expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
     result = { ok: false, detail: refusal };
-    expect(await server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).toContain(refusal);
+    expect(await asPerson("operator", () => server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" }))).toContain(refusal);
     expect(server.gm.journalEntries().at(-1)).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: false });
   });
 

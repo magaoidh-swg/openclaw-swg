@@ -1310,17 +1310,21 @@ export function createGm(d: GmDeps) {
    * cannot read; while the caps and budgets are held, the call then waits for a person.
    */
   async function givenByTheGame(player: string, items: readonly GiftItem[], unknown: readonly string[], what: string, send: () => Promise<string>, signal?: AbortSignal): Promise<string> {
-    if (unknown.length && (await capsNow())) needsPerson(`${what} for ${player} pays what this server cannot read: ${unknown.join("; ")}`);
+    // the table and the budgets first (a grant by hand the ruleset holds waits there too), then what cannot be read
     await holdToBudget(player, [{ what, gifts: [...items] }], undefined, signal);
+    if (unknown.length && (await capsNow())) needsPerson(`${what} for ${player} pays what this server cannot read: ${unknown.join("; ")}`);
     const out = await send();
     if (!/^result: \S+ \S+ \S+ FAILED\b/m.test(out)) for (const item of items) await recordGift(player, item, "given", { source: "tool", text: what });
     return out;
   }
 
-  /** What a ground quest pays, from the game's tables (#543): what cannot be read is said in `unknown`. */
+  /**
+   * What a ground quest pays, from the game's tables (#543): what cannot be read is said in `unknown`. A quest whose tables
+   * cannot be read is counted as one quest (#391), so that the budgets and a grant by hand the ruleset holds still see it.
+   */
   async function questPaid(name: string, signal?: AbortSignal): Promise<{ items: GiftItem[]; unknown: string[] }> {
     const read = await questItems.payout(name, signal).catch(() => undefined);
-    if (!read) return { items: [], unknown: [`the game's tables of quest/${name} cannot be read`] };
+    if (!read) return { items: [{ kind: "quest", name, amount: 1 }], unknown: [`the game's tables of quest/${name} cannot be read`] };
     return { items: read.paid.map((p) => ({ kind: p.kind, ...(p.name ? { name: p.name } : {}), amount: p.amount })), unknown: read.unknown };
   }
 

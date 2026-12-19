@@ -228,7 +228,7 @@ export interface RoleBook {
    * less in one role's hands than in another's (the news, which most roles only read). Undefined: the driver has
    * not said, and a tool that changes nothing whatever its arguments is then a read.
    */
-  group?(tool: string, role?: Pick<Role, "name">): ToolGroup | undefined;
+  group?(tool: string, role?: Pick<Role, "name" | "only">): ToolGroup | undefined;
   /**
    * What each tool of the driver's in-game roles does (#510), one table: `CallClass` says what each class means. A tool
    * that changes something and has no class here (or an action of it that has none) is taken for a request, the
