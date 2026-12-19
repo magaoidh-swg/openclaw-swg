@@ -26,6 +26,7 @@ export const CATALOG_KINDS = {
   lair: { what: "lair type", search: "bantha", example: "bantha_herd", shown: "Bantha herd" },
   quest: { what: "quest", search: "naboo", example: "legacy_naboo_borvos_vault", shown: "Legacy naboo borvos vault" },
   mood: { what: "bearing", search: "sitting", example: "npc_sitting_chair", shown: "Sitting chair", fixed: true },
+  loot: { what: "loot table", search: "krayt", example: "creature/krayt_dragon_high", shown: "Krayt dragon high" },
 } as const satisfies Record<string, { what: string; search: string; example: string; shown: string; fixed?: true }>;
 export type CatalogKind = keyof typeof CATALOG_KINDS;
 

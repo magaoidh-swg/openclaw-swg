@@ -6,6 +6,11 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Direct loot grants** (#392). The NGE catalog lists reviewed loot tables and the maximum
+  value of one roll, including all charges or stack units. The service enforces each table’s
+  roll limit and waits for stacking to settle. It records every drop and its units, including
+  drops that share an object ID or that the game could no longer find. Undo skips any drop
+  whose units cannot be removed safely.
 - **The countdown bar of a phase's last hour, shown by the service** (#396). With the new setting
   "The countdown bar in a phase's last hour" (Settings, off by default), the characters of a running
   phase's ledger who are online see the game's countdown bar in the last hour of a phase that ends by

@@ -482,6 +482,7 @@ const LISTED_KINDS = {
   lair: "lair types, the tables of datatables/npc_lair/ → world kind=lair lair=<name>",
   quest: "the game's own ground quests → quest name=<name>",
   mood: "animation moods the game's own tables use (not every mood the client has) → a placed character's mood",
+  loot: "reviewed loot table and column, with its highest possible value per roll → grant kind=loot name=<table>",
 } as const satisfies Partial<Record<LookupKind, string>>;
 
 /** A reward's name, by its kind: the description says which list each is looked up in, and the form picks from that list. */
@@ -606,7 +607,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "kind=place in a turn of this server (a tell a name answers here): every place found ends with how far and which way it is from the player who asked (`| 84 m north-east of kira`), worked out from where they stand now. Give the player that distance and direction as they are; never work one out from the coordinates yourself.",
           "kind=quest_item: which items a ground quest gives, asks for, counts or pays, from the game's own quest tables, each marked as one support may give back or not. query is the quest's name as quest action=list shows it (quest/speeder_quest) or its title exactly as the journal shows it (A Speeder For Me). A quest item is one a task puts into the inventory or asks the player to hand in; something found in the world is only counted, and a reward is not a quest item. Call it before you write a plan that gives a quest item back, and give back only an item it marks so.",
           ...Object.entries(LISTED_KINDS).map(([k, use]) => `- ${k}: ${use}`),
-          "These six are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.",
+          "These kinds are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.",
           "kind=fit: may this one name be placed or given, and why, before you use it. query is one exact name: an object template (object/tangible/container/drum/large_plain_crate_s01.iff) or a static item's key (weapon_pistol_02_01); use is place (world kind=object, prop) or give (grant); at is the point to place it at (planet x z). It answers allowed or refused, then one line for each step with its reason: name (the game loads it: the compiled template or the item's row, and when it was built), factory (what makes it: its template, the static item factory, or a game system such as a datapad's control device, which is never placed or given), use (what it does, who may move it, whether it can be traded: a working terminal, or an object only staff can move, is refused), place (with at: water and slope, a player's building, a player city, a region where the game refuses a story's props) and read-back (how the service checks it arrived). A step it cannot answer from the game's data is `not known`, and the answer is then `not known: refused`: never place or give it on a guess. World objects, props and gifts use the catalog's decision, reading missing game data on demand. Only the developer's mode can bypass the object use restrictions.",
         ].join("\n"),
         parameters: {
@@ -678,6 +679,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "Give a character something, like the blue frog or QA tool would. Kinds:",
           "- static_item: name from master_item.tab (catalog kind=item); count = how many (default 1).",
           "- template: name = an object template path, object/tangible/…/x.iff (catalog kind=template); count = how many.",
+          "- loot: roll count times on a reviewed table (catalog kind=loot). The roll limits are 30 for woolamander, 34 for peko peko albatross, 38 for gurk king and 50 for each Krayt table. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown.",
           "- credits: count = the amount (to the bank). name not used.",
           "- skill: name = skill name (catalog kind=skill).",
           "- xp: name = the xp type (catalog kind=xp); count = the amount.",
@@ -689,7 +691,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           `Guards: at most ${GRANT_ITEM_MAX} objects per call. More than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, waits for a person's approval: ${PARKED}. Tell the player a person is being asked. ${protectedNote}`,
           BUDGET_NOTE(settings),
           `A crate of a resource (a template under ${RESOURCE_CRATE_FOLDER}) is refused for every mode but the developer's, and no approval changes that: ${CRATE_REFUSAL}.`,
-          "Journalled. Objects (static_item, template, frog) can be removed with undo; credits, skills, xp and buffs are NOT undoable.",
+          "Journalled. Undo can remove static_item, template and frog objects. A loot grant records each drop and its units after stacking settles. Undo can remove individually identifiable single-unit loot that cannot autostack. It skips shared stacks and drops the game could no longer find. Credits, skills, xp and buffs have no undo.",
           `${BRIDGE_NOTE} Waits up to ${waitS} s.`,
         ].join("\n"),
         parameters: {
@@ -701,8 +703,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             action: { type: "string", enum: ["give", "clear_unsettled"], description: "Give (the default) or, in the developer's mode, clear an unsettled grant after reading the player's inventory." },
             request: { type: "string", description: "clear_unsettled: the request id in history under Unsettled grants." },
             kind: { type: "string", enum: [...GRANT_KINDS], description: "give: what to give (required)." },
-            name: { type: "string", description: "static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog." },
-            count: { type: "integer", minimum: 1, description: "How many objects, or the amount for credits and xp." },
+            name: { type: "string", description: "static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). loot: a reviewed loot table (catalog kind=loot). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog." },
+            count: { type: "integer", minimum: 1, description: "How many objects or loot rolls, or the amount for credits and xp." },
+            level: { type: "integer", minimum: 1, maximum: 90, description: "Loot only. The level the game uses for the roll." },
           },
         },
       },

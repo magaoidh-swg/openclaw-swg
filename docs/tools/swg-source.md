@@ -209,7 +209,8 @@ kind=quest_item: which items a ground quest gives, asks for, counts or pays, fro
 - lair: lair types, the tables of datatables/npc_lair/ → world kind=lair lair=<name>
 - quest: the game's own ground quests → quest name=<name>
 - mood: animation moods the game's own tables use (not every mood the client has) → a placed character's mood
-These six are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.
+- loot: reviewed loot table and column, with its highest possible value per roll → grant kind=loot name=<table>
+These kinds are searched only when named, by the name alone (`lair bantha`, `template crate`), and answer each name with what is known of it.
 kind=fit: may this one name be placed or given, and why, before you use it. query is one exact name: an object template (object/tangible/container/drum/large_plain_crate_s01.iff) or a static item's key (weapon_pistol_02_01); use is place (world kind=object, prop) or give (grant); at is the point to place it at (planet x z). It answers allowed or refused, then one line for each step with its reason: name (the game loads it: the compiled template or the item's row, and when it was built), factory (what makes it: its template, the static item factory, or a game system such as a datapad's control device, which is never placed or given), use (what it does, who may move it, whether it can be traded: a working terminal, or an object only staff can move, is refused), place (with at: water and slope, a player's building, a player city, a region where the game refuses a story's props) and read-back (how the service checks it arrived). A step it cannot answer from the game's data is `not known`, and the answer is then `not known: refused`: never place or give it on a guess. World objects, props and gifts use the catalog's decision, reading missing game data on demand. Only the developer's mode can bypass the object use restrictions.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name grant or spawn needs. Always look the name up; do not guess it.
 Examples:
@@ -220,13 +221,14 @@ Examples:
 - "Which lair types are there for a bantha hunting ground?" → {"query":"bantha","kind":"lair"}
 - "What tent can a phase of an arc place?" → {"query":"tent","kind":"prop","max":20}
 - "May I put this crate beside the cantina in Mos Eisley?" → {"query":"object/tangible/container/drum/large_plain_crate_s01.iff","kind":"fit","use":"place","at":"tatooine 3470 -4850"}
+- "Which Krayt loot tables can be used for a direct roll?" → {"query":"krayt","kind":"loot"}
 - "Can kira be given this pistol, and why?" → {"query":"weapon_pistol_02_01","kind":"fit","use":"give"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `query` | string | yes | Text to find, e.g. rifle, krayt, medic, stimpack. |
-| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` / `xp` / `template` / `prop` / `lair` / `quest` / `mood` / `fit` |  | Which table, or fit (whether one name may be placed or given, and why). Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
+| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` / `xp` / `template` / `prop` / `lair` / `quest` / `mood` / `loot` / `fit` |  | Which table, or fit (whether one name may be placed or given, and why). Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
 | `max` | integer |  | Most rows to return. Default 30. |
 | `use` | `place` / `give` |  | fit: place (world kind=object, prop) or give (grant). Default place. |
 | `at` | string |  | fit: where it would be placed, planet x z, such as tatooine 3470 -4850. Without it, only the object is judged. |
@@ -239,6 +241,7 @@ Examples:
 Give a character something, like the blue frog or QA tool would. Kinds:
 - static_item: name from master_item.tab (catalog kind=item); count = how many (default 1).
 - template: name = an object template path, object/tangible/…/x.iff (catalog kind=template); count = how many.
+- loot: roll count times on a reviewed table (catalog kind=loot). The roll limits are 30 for woolamander, 34 for peko peko albatross, 38 for gurk king and 50 for each Krayt table. Requires a bridge that reports lootGrant=1. level is 1 to 90 and defaults to the character's level, or 1 when unknown.
 - credits: count = the amount (to the bank). name not used.
 - skill: name = skill name (catalog kind=skill).
 - xp: name = the xp type (catalog kind=xp); count = the amount.
@@ -250,7 +253,7 @@ An identical grant waits while its result is unknown. Read history for its reque
 Guards: at most 100 objects per call. More than 5 objects, or more than 10000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval, but for what it asked for itself in game: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 Rewards are small and fit the character's level. This server holds every gift to the reward table (in credits, three destroy missions' top pay at that level; in experience, what one of the game's tier 3 quests pays: level 10: 2,130 credits and 2,684 xp; level 30: 8,427 credits and 11,842 xp; level 50: 17,607 credits and 32,137 xp; level 90: 30,579 credits and 142,005 xp) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100): 100,000 for one character in a day, 300,000 for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.
 A crate of a resource (a template under object/resource_container/) is refused for every mode but the developer's, and no approval changes that: the game master does not add resources to the economy.
-Journalled. Objects (static_item, template, frog) can be removed with undo; credits, skills, xp and buffs are NOT undoable.
+Journalled. Undo can remove static_item, template and frog objects. A loot grant records each drop and its units after stacking settles. Undo can remove individually identifiable single-unit loot that cannot autostack. It skips shared stacks and drops the game could no longer find. Credits, skills, xp and buffs have no undo.
 Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it. Waits up to 15 s.
 Names are checked against the game before anything is sent (the skill, xp type or buff). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (history shows what is left of a character's day).
@@ -258,6 +261,7 @@ Examples:
 - "I checked an unsettled grant. Read the inventory and clear its claim." → {"player":"kira","action":"clear_unsettled","request":"request-123"}
 - "Give kira a DLT-20 rifle." → {"player":"kira","kind":"static_item","name":"weapon_rifle_02_01"}
 - "Give kira 2,000 credits for the delivery." → {"player":"kira","kind":"credits","count":2000}
+- "Roll two rewards from a reviewed Krayt table at level 80." → {"player":"kira","kind":"loot","name":"creature/krayt_dragon_high","count":2,"level":80}
 - "Give kira the blue frog." → {"player":"kira","kind":"frog"}
 ```
 
@@ -266,9 +270,10 @@ Examples:
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `action` | `give` / `clear_unsettled` |  | Give (the default) or, in the developer's mode, clear an unsettled grant after reading the player's inventory. |
 | `request` | string |  | clear_unsettled: the request id in history under Unsettled grants. |
-| `kind` | `static_item` / `template` / `credits` / `skill` / `xp` / `buff` / `badge` / `frog` |  | give: what to give (required). |
-| `name` | string |  | static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog. |
-| `count` | integer |  | How many objects, or the amount for credits and xp. |
+| `kind` | `static_item` / `template` / `loot` / `credits` / `skill` / `xp` / `buff` / `badge` / `frog` |  | give: what to give (required). |
+| `name` | string |  | static_item: the item (catalog kind=item). template: an object template path (catalog kind=template). loot: a reviewed loot table (catalog kind=loot). skill: the skill (catalog kind=skill). xp: the xp type (catalog kind=xp). buff: the buff (catalog kind=buff). badge: the badge's collection slot. Not used for credits and frog. |
+| `count` | integer |  | How many objects or loot rolls, or the amount for credits and xp. |
+| `level` | integer |  | Loot only. The level the game uses for the roll. |
 
 ## inspect
 

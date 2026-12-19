@@ -509,7 +509,7 @@ describe("the operator's actions", () => {
     for (const bad of ["/api/catalog", "/api/catalog?kind=ship", "/api/catalog?kind=__proto__", "/api/catalog?kind=creature;rm", "/api/catalog?kind=place"]) {
       const said = await get(base, bad);
       expect(said.status, bad).toBe(400);
-      expect(said.body.error, bad).toBe("kind: one of creature, item, buff, skill, relic, xp, template, prop, lair, quest, mood");
+      expect(said.body.error, bad).toBe("kind: one of creature, item, buff, skill, relic, xp, template, prop, lair, quest, mood, loot");
     }
     for (const bad of ["q=a%5Cb", "q=a*b", "q=%24(reboot)", "q=a%0Ab", `q=${"x".repeat(61)}`]) {
       const said = await get(base, `/api/catalog?kind=creature&${bad}`);

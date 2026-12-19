@@ -451,7 +451,7 @@ export const PARAMETERS: Readonly<Record<string, readonly string[]>> = {
   catalog: ["kind", "use"],
   lore: ["kind", "planet"],
   guide: ["topic"],
-  grant: ["kind"],
+  grant: ["kind", "level"], // A loot table and its level are parameters of the same gift request.
   // A task's performance type leaves chronicle create in the story class.
   chronicle: ["what"],
   quest: ["state"],
