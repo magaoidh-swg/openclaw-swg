@@ -1,4 +1,4 @@
-// What the Lore page's rehearsal card shows (#334), without React: the steps a story can try alone, whether this
+// What the Server lore page's rehearsal card shows (#334), without React: the steps a story can try alone, whether this
 // server's ruleset lets a draft be rehearsed, and how a running rehearsal reads. Tested in packages/web/rehearsal.test.ts.
 
 /** A rehearsal, as /api/rehearsals answers it: running, or ended (#379). */

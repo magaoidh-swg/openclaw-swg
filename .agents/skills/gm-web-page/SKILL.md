@@ -66,7 +66,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 
 | # | Place | What to do |
 |---|---|---|
-| 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Home, In the game, Write, Team, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and in the Glossary), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has. A record for looking back is a tab of Records (`RECORDS`), with its own address, not a page of the menu. A page that goes keeps its address: `movedTo` (or `teamAddress`) says where it opens now |
+| 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Home, In the game, Story content, Team, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and in the Glossary), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has. A record for looking back is a tab of Records (`RECORDS`), with its own address, not a page of the menu. A page that goes keeps its address: `movedTo` (or `teamAddress`) says where it opens now |
 | 1a | `packages/web/features.ts` and `apps/web/src/lib/features.ts` | Only for a new feature: add it to `FEATURES` in both (a test holds them equal), derive it in `featuresOf` from the tools or the parts the service has, never from the driver's name, and give it its words in `FEATURE_WORDS`. Need the feature of what the page shows, not of a part that happens to serve it: Model use needed `studio` (the writing tools) and so was hidden on a Core3 server whose agents answer on a model; it needs `usage`, the writing tools or the runner's turns (#370). A section of a page that needs a feature asks `useHas()` (`apps/web/src/lib/server.tsx`) |
 | 1b | `aboutFor` in `apps/web/src/lib/nav.ts` | Only when a page's `about` lists what it holds (Records' tabs, Connect's keys, the Rules page's test list): the sentence for a server that lacks some of it is made there, from the features and whether a Tester key can be made (`useTester`), and the menu and the Glossary read it (#388). Tested in `packages/web/glossary.test.ts` |
 | 1c | `PAGES` in `apps/web/src/lib/page-context.ts`, then `bun run gen` | The declaration for the Writer (#481) of every route the page has in `App.tsx`, by its pattern (`/stories/:id`): `of` (the menu page an entry's page belongs to), `own` (name, group and purpose of a page outside the menu), `shows` (`list`, `form`), `entry` (what one entry is called, when the route's `:param` names one), `tools` (the page tools its forms may offer), and `secrets` for a page that can show a key or a password (its lists tell counts only). A route of `App.tsx` without a line fails `packages/web/page-context.test.ts`; `bun run gen` writes the Studio's copy, `apps/studio/src/studio/pages.json`. Its lists tell themselves (the shared table); never report a key's field or anything else secret |
@@ -77,7 +77,7 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 6 | `packages/web/api.ts` | The route: `GET /api/<things>` reads the store, a `POST` runs a tool or a store method. Check every query value with a pattern (`text`, `limit`, `NAME`, `ID`), and answer a problem with a sentence a person can act on |
 | 7 | `packages/web/api.test.ts` | The route's test, on a store in memory |
 | 8 | `apps/web/src/lib/<rule>.ts` and `packages/web/<rule>.test.ts` | Any rule the page uses (what to show, how to word it), in a file without React, with a test. `tickets.ts`, `modes.ts`, `agents.ts` are examples |
-| 8a | `apps/web/src/lib/kinds.ts` | Only for a kind of lore entry: its four parts (what it is, who it reaches, the game system that carries it, what a player sees), its group in the chooser and its example, which the Lore form, the Lore list and the Glossary all read. Each sentence is held to the service's code; `packages/web/kinds.test.ts` asks for all four of every kind. What the Lore form says is wrong while a person types is `apps/web/src/lib/lore-form.ts`, never stricter than `checkContent` |
+| 8a | `apps/web/src/lib/kinds.ts` | Only for a kind of lore entry: its four parts (what it is, who it reaches, the game system that carries it, what a player sees), its group in the chooser and its example, which the Server lore form, the Server lore list and the Glossary all read. Each sentence is held to the service's code; `packages/web/kinds.test.ts` asks for all four of every kind. What the Server lore form says is wrong while a person types is `apps/web/src/lib/lore-form.ts`, never stricter than `checkContent` |
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
 - **A rule file a test imports must not import `apps/web/src/lib/api.ts`**, not even for a type: the root type
@@ -121,7 +121,7 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   days) goes into `before`, keeps the page's other parameters when it changes (`new URLSearchParams(params)`,
   never `setParams({ … })`) and deletes `page`; `useLoad` depends on what is sent to the service, never on
   `params.toString()`, or every step of the pager reads the list again.
-- **A list drawn as cards** (Turns, the Lore list, the notes) uses `DataList` in the same file: the same
+- **A list drawn as cards** (Turns, the Server lore list, the notes) uses `DataList` in the same file: the same
   controls and pager, and `children` draws the page's rows. Its `sorts` are a "Sort" select.
 - **A table inside another record** (a character's calls) passes `inner`: its state is not in the address,
   and it shows no controls while it fits on one page. `CallsTable`, `EventsTable`, `StoriesTable` and
@@ -146,7 +146,7 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
     a span of days): `scopeOf(params, ["player", "story"])`. The route counts `total` within it and
     `matched` within the table's own filters, which is how "Nothing matches" differs from `empty`. A scope
     with no control of its own is shown by `<Only names={{ player: "character" }} />` in `before`.
-  - **A list read whole stays in the browser**: one whose route gives every row (Characters, the Lore), or
+  - **A list read whole stays in the browser**: one whose route gives every row (Characters, Server lore), or
     whose record is short by its nature (Changes: the journal keeps 500 lines). There, ask for the most the
     route gives and pass `note` ("The newest 500") when that many came back. Never a sentence that says
     what the pager already shows.
@@ -250,7 +250,7 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
   whose fields are its own (a theme's `headlines`) is added there, or the generator stops (#486).
 - **A theme is in force by one function's answer too** (#486): `themesNow` and `standings` in
   `packages/core/themes.ts` (its time from `inForce`, the person's switch, how many at once). `lore`, `situation`,
-  the voice, the Lore list, the Roadmap and the clock ask it; a page's words come from the API (`when`, `theme`).
+  the voice, the Server lore list, the Roadmap and the clock ask it; a page's words come from the API (`when`, `theme`).
 - **Whether an entry is in force is one function's answer** (#495): `inForce(entry, now, facts)` in
   `packages/core/when.ts`. A read, a sync, a route or a page that needs to know whether a server event is on asks it
   and never compares `starts` and `ends` itself: the window of this year for an event that comes back, a schedule
@@ -394,7 +394,7 @@ A page that lists records uses `DataTable` (`apps/web/src/components/data-table.
 ## The chat's thread and its composer
 
 The Studio's chat is `Thread` (`apps/web/src/components/thread.aui.tsx`, assistant-ui's own file from its
-registry: change as little of it as a page needs). The Writer's panel and the Studio page draw the same one,
+registry: change as little of it as a page needs). The Writer's panel and the Writers' room draw the same one,
 `WriterThread` (`apps/web/src/components/writer-thread.tsx`), so what is added to it must work in a narrow
 one (24rem).
 
@@ -421,7 +421,7 @@ one (24rem).
   them again.
 - **Whatever holds the thread has a height of its own** (`h-svh`, or a parent with one). The thread keeps the
   newest turn at the top of its viewport by reserving a screen of room under it; in a box that grows with its
-  content (`min-h-…`) that room grows the box, which grows the room: at 390 pixels the Studio page grew by 3,000
+  content (`min-h-…`) that room grows the box, which grows the room: at 390 pixels the Writers' room grew by 3,000
   pixels a second from the second message on. A browser driver shows it as a button that is "not stable" for the
   whole wait, and `offsetHeight` of the section read twice shows it at once.
 
@@ -429,7 +429,7 @@ one (24rem).
 
 There is one assistant-ui runtime in the application, in `WriterProvider`
 (`apps/web/src/components/writer-provider.tsx`, around `Shell` in `App.tsx`), and one conversation in it
-(#481). `WriterPanel` and the Studio page draw it; a page reads and drives it with `useWriter()`
+(#481). `WriterPanel` and the Writers' room draw it; a page reads and drives it with `useWriter()`
 (`apps/web/src/lib/writer.ts`). The rules without React are `apps/web/src/lib/writer-panel.ts`.
 
 - **Never give a page a runtime of its own** (`useDataStreamRuntime` in a component of a page). That is what
@@ -459,7 +459,7 @@ There is one assistant-ui runtime in the application, in `WriterProvider`
   filter, and a served list only for a current answer), the open form's kind and entry, and the tools of that form
   the page declared. Everything but the route can come from a link someone else made: it is cut at a character's
   edge, a part named like a secret is dropped and a key-shaped text hidden (`SECRET_NAME`, `KEY_SHAPED`); the Studio
-  does both again and gives it to the model beside the message as untrusted. Beside any page but the Studio the
+  does both again and gives it to the model beside the message as untrusted. Beside any page but the Writers' room the
   Writer saves nothing. To see what a request told in a trial, type "what do you see" with the scripted model of
   `apps/studio/tests/form_trial.py`: it says back its instructions' page section, the untrusted block and its tools.
 - **What the browser keeps is one key** (`gm.writer-panel`: open or not, and the conversation's id), read

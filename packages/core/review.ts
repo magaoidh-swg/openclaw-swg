@@ -195,7 +195,7 @@ export function feedbackTool(store: () => Promise<Store>): ToolDefinition {
     name: "feedback",
     label: "Feedback",
     description: [
-      "Read-only. What the people who run this server said about finished work: a ticket, a story, a call, a turn of a name answered here, a Studio reply. Each row has a verdict (good, not_good, should_have_asked), the person's words, and a copy of what it was about as it stood then.",
+      "Read-only. What the people who run this server said about finished work: a ticket, a story, a call, a turn of a name answered here, a reply of the Writer. Each row has a verdict (good, not_good, should_have_asked), the person's words, and a copy of what it was about as it stood then.",
       `- list: the open rows of the review that runs (all of them outside a review), newest first, at most ${REVIEW_FEEDBACK_MAX}: number, what it is about, the name and mode, the verdict and the words.`,
       "- read: one row (n) with its copy of the subject, and the prompt version and lessons the subject ran with, when known.",
       "Use it to find what went wrong more than once, and draft a proposal (proposal) that rests on the rows that show it.",
@@ -255,7 +255,7 @@ export function proposalTool(deps: ProposalToolDeps): ToolDefinition {
     label: "Proposals",
     description: [
       "Draft what people's feedback asks for. A draft changes nothing: a person reads it and approves or dismisses it on the Feedback page. Each draft rests on the feedback rows that show the problem (feedback, the numbers from feedback action=list) and says why.",
-      "- lesson: one line (text, at most 200 characters) of how to work, for a scope: all (every Studio job and every name), names (every name in game), job:chat, job:story, job:arc, name:<name>, or name:<name>:<tool>. One behaviour, said short, with no character's name: a fact about the world belongs in the lore, not in a lesson.",
+      "- lesson: one line (text, at most 200 characters) of how to work, for a scope: all (every job and every name), names (every name in game), job:chat, job:story, job:arc, name:<name>, or name:<name>:<tool>. One behaviour, said short, with no character's name: a fact about the world belongs in the lore, not in a lesson.",
       "- prompt: the whole text of a new version of one prompt (slot: name:<name> or job:<job>), written from the version that is live now (action=live shows it). At most 8000 characters. A person makes it live after reading the difference.",
       "- issue: a title and a body for the product's repository, when the problem is in the product (a tool, a limit, a page) and no lesson or prompt can fix it. Every character name and the server's name are replaced with placeholders before it is kept. Nothing is sent: a person files it from their own browser.",
       "- live: the live text of a prompt slot and the active lessons of its scope, to write from.",

@@ -1,4 +1,4 @@
-// A theme's time on the Lore page (#486): the sentence under it, its headlines, the form's own rules for it, and
+// A theme's time on the Server lore page (#486): the sentence under it, its headlines, the form's own rules for it, and
 // set_fields on a theme's form. What the form takes is what the service takes (`checkContent`), and the other way.
 import { describe, expect, it } from "vitest";
 import { HEADLINE_MAX, hasTime, headlineSet, headlinesOf, themeTimeLine } from "../../apps/web/src/lib/theme-time.ts";

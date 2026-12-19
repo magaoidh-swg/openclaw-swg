@@ -254,7 +254,7 @@ describe("web application", () => {
     // on save: a draft story is refused, naming it; approved, it saves; outside where the arc applies, refused
     const draft = await save(arc());
     expect(draft.status).toBe(400);
-    expect(await error(draft)).toBe('A phase names a story that is not an approved playable story of the lore inside where the arc applies, so nothing was saved. 1. phase 1 "The crates" names the story crate-0000 ("The Lost Crate"), which is draft: a person approves it on the Lore page first');
+    expect(await error(draft)).toBe('A phase names a story that is not an approved playable story of the lore inside where the arc applies, so nothing was saved. 1. phase 1 "The crates" names the story crate-0000 ("The Lost Crate"), which is draft: a person approves it on the Server lore page first');
     await store.setContentState("crate-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
     expect(await error(await save(arc({ scope: { planets: ["naboo"] } })))).toContain("which is played on tatooine, outside where the arc applies (naboo)");
     expect((await save(arc())).status).toBe(200);
@@ -262,7 +262,7 @@ describe("web application", () => {
     await store.setContentState("crate-0000", "archived", "operator", "2026-12-16T12:00:00.000Z");
     const held = await approve("crates-0000");
     expect(held.status).toBe(400);
-    expect(await error(held)).toMatch(/names the story crate-0000 \("The Lost Crate"\), which is archived: a person approves it on the Lore page first$/);
+    expect(await error(held)).toMatch(/names the story crate-0000 \("The Lost Crate"\), which is archived: a person approves it on the Server lore page first$/);
     expect(await error(await approve("crates-0000"))).toMatch(/^A phase names a story .*, so it was not approved\. 1\. /);
     // the arc's page: which phase names a story that is not in the lore
     const page = (await (await fetch(`${base}/api/arcs/crates-0000`)).json()) as { stories: unknown[] };
@@ -697,7 +697,7 @@ describe("the operator's actions", () => {
     expect(((await (await fetch(`${base}/api/roadmap?year=2096`)).json()) as { bars: unknown[] }).bars).toEqual([]);
   });
 
-  it("gives a server event's windows of the year shown and of the next, and says on the Lore page whether it is in force (#495)", async () => {
+  it("gives a server event's windows of the year shown and of the next, and says on the Server lore page whether it is in force (#495)", async () => {
     const { base, store } = await startWith(true);
     const put = async (id: string, title: string, o: { starts: string; ends?: string; yearly?: boolean; state?: "approved" | "draft" | "ended" }) => {
       const input = checkContent({ kind: "event", title, summary: "S", text: "X", starts: o.starts, ...(o.ends ? { ends: o.ends } : {}), ...(o.yearly ? { data: { schedule: { repeat: "yearly" } } } : {}) }, id);
@@ -732,7 +732,7 @@ describe("the operator's actions", () => {
     expect(before.events).toEqual([]);
     expect(before.eventsNext.map((e) => (e as { id: string }).id)).toEqual(["the-wake-0000", "the-race-0000", "the-fair-0000", "the-fete-0000"]);
 
-    // the Lore page: an event in the lore says whether it is in force now; a draft and an ended one say it with their state
+    // the Server lore page: an event in the lore says whether it is in force now; a draft and an ended one say it with their state
     await put("the-past-0000", "The Past", { starts: "2020-01-01T00:00:00Z", ends: "2020-01-02T00:00:00Z" });
     await put("the-always-0000", "The Always", { starts: "2020-01-01T00:00:00Z" });
     await put("the-yule-0000", "The Yule", { starts: "2020-12-20T00:00:00Z", ends: "2021-01-06T00:00:00Z", yearly: true });
@@ -812,7 +812,7 @@ describe("the operator's actions", () => {
     expect(answer.status).toBe(403);
   });
 
-  it("shows a draft arc whose dates overlap an armed one with a warning on the Lore and Roadmap pages, never a refusal (#318)", async () => {
+  it("shows a draft arc whose dates overlap an armed one with a warning on the Server lore and Roadmap pages, never a refusal (#318)", async () => {
     const { base, store } = await startWith(true);
     const put = async (id: string, title: string, starts: string, state: "approved" | "draft") => {
       const input = checkContent({ kind: "arc", title, summary: "S", text: "X", starts, data: { phases: [{ title: "One", text: "x", days: 20 }] } }, id);
@@ -834,7 +834,7 @@ describe("the operator's actions", () => {
     expect(bar("may-signal-0000").warnings).toEqual([overlap, "This server runs 2 at once (Settings), so it could run beside them; a person decides whether it should."]);
     expect(bar("may-watch-0000").warnings).toBeUndefined();
     expect(bar("june-fair-0000").warnings).toBeUndefined();
-    // the Lore page: in the list and on the draft's page
+    // the Server lore page: in the list and on the draft's page
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const list = (await (await fetch(`${base}/api/content?kind=arc`)).json()) as any[];
     expect(list.find((c) => c.id === "may-signal-0000").warnings).toContain(overlap);
@@ -980,7 +980,7 @@ describe("the operator's actions", () => {
     expect((await add({ text: "x", scope: "job:voice" })).status).toBe(400);
     // ten for every job, then no more until one is retired
     for (let i = 0; i < 10; i++) expect((await add({ text: `Lesson ${i}.`, scope: "all" })).status).toBe(200);
-    expect((await got(await add({ text: "One more.", scope: "all" }))).error).toBe("every job of the Studio has 10 active lessons, the most it may have: retire one to make room");
+    expect((await got(await add({ text: "One more.", scope: "all" }))).error).toBe("every job has 10 active lessons, the most it may have: retire one to make room");
     const act = (n: number, what: string) => fetch(`${base}/api/lessons/${n}/${what}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     expect(await got(await act(2, "retire"))).toMatchObject({ n: 2, state: "retired", retiredBy: "operator" });
     expect((await add({ text: "One more.", scope: "all" })).status).toBe(200);

@@ -1,4 +1,4 @@
-// The Studio chat's choice as the composer shows it (#483): one small control for what a person is making, one
+// The Writers' room chat's choice as the composer shows it (#483): one small control for what a person is making, one
 // for the model that reads as the model and its effort and opens the four choices. What each control reads as,
 // what its menu offers and where a problem is said. No React; the choice itself and what changing it keeps are
 // lib/chat-choice.ts. Tested in packages/web/composer-choice.test.ts.

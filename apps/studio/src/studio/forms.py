@@ -46,9 +46,7 @@ from studio.page import ANSWER_HEADING, PageState, registry, untrusted
 # The page tools that take the person to another page, and the one that filters a list (apps/web/src/lib/page-tools.ts).
 MOVES = frozenset({"open_page", "open_entry"})
 FILTER_TOOL = "set_filter"
-# The game master's tools the Writer does not hold on a form's turn: nothing it does there saves.
-# What a turn holds when it may not save (#481): every turn but the Studio page's, a form's turn included. Of the
-# author role's tools (drivers/swg-source/roles.ts), those whose handler is a pure read; of those that also write, only
+# Read turns, including form turns, hold only the author role's tools (drivers/swg-source/roles.ts), those whose handler is a pure read; of those that also write, only
 # the actions that are (an action left out is the tool's default, which is a read where "" is listed). A tool not named
 # here is withheld, draft first: a tool added to the role later is withheld until it is listed here as one that looks.
 # Audited against the handlers (#481 review), and left out because they write, however little:
@@ -467,7 +465,7 @@ def looking(tool: Any) -> Any | None:  # noqa: ANN401 - a Strands tool of any ki
 
 
 def tools_for(service_tools: Sequence[Any], page: PageTools | None, *, saves: bool = False) -> list[Any]:
-    """The tools of one turn. ``saves``: the turn is the Studio page's, and holds the game master's tools as they are.
+    """The tools of one turn. An authorized write turn without page tools holds the author role's tools.
 
     Any other turn (from the panel on any page, a form's turn) holds only what looks (``LOOKING``), and a form's turn
     also the form tools: the agent saves nothing and approves nothing from the panel (#481).

@@ -239,7 +239,7 @@ describe("set_fields", () => {
   it("says what went wrong with a turn in a sentence, never as JSON", () => {
     expect(problemWords(new Error('Status 409: {"detail":"The turn that was filling this form has ended."}'))).toBe("The turn that was filling this form has ended.");
     expect(problemWords(new Error('Status 404: {"detail":"no such conversation"}'))).toBe("No such conversation");
-    expect(problemWords(new Error('Status 422: {"detail":[{"loc":["body"],"msg":"x"}]}'))).toBe("The Studio did not take the request (422). Try again; if it stays, look at the Studio page.");
+    expect(problemWords(new Error('Status 422: {"detail":[{"loc":["body"],"msg":"x"}]}'))).toBe("The Studio service did not take the request (422). Try again; if it stays, look at the Writers' room.");
     expect(problemWords(new Error("Status 502: <html>bad gateway</html>"))).toContain("(502)");
     expect(problemWords(new Error("Failed to fetch"))).toBe("Failed to fetch");
     expect(problemWords("plain")).toBe("plain");

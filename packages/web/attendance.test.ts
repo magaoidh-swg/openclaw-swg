@@ -1,10 +1,10 @@
-// An event's attendance on the Lore page (apps/web/src/lib/attendance.ts).
+// An event's attendance on the Server lore page (apps/web/src/lib/attendance.ts).
 import { describe, expect, it } from "vitest";
 import { attendanceState, attendeeWords, EVENT_TOKEN_OPTIONS, newAttendance, resultWords, tokensFor } from "../../apps/web/src/lib/attendance.ts";
 import { ATTENDANCE_MINUTES_DEFAULT, checkAttendance } from "../core/attendance.ts";
 import { EVENT_TOKENS } from "../core/tokens.ts";
 
-describe("an event's attendance on the Lore page", () => {
+describe("an event's attendance on the Server lore page", () => {
   it("offers the same tokens as the service, with the same worth", () => {
     expect(EVENT_TOKEN_OPTIONS).toEqual(EVENT_TOKENS.map((t) => ({ ...t })));
     expect(newAttendance().minutes).toBe(ATTENDANCE_MINUTES_DEFAULT);

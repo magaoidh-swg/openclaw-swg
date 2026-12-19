@@ -149,7 +149,7 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   scripted model (skill `gm-studio`).
 - **A form tool of the Writer against it**: `page()` in the same file ("the Writer fills in an arc's form")
   puts the made-up game behind the web application's check and save routes as `main.ts` wires them, holds a
-  form as the Lore page does and runs a form tool as the page runs it (`calls(tool, args)`). The made-up game
+  form as the Server lore page does and runs a form tool as the page runs it (`calls(tool, args)`). The made-up game
   lists no creature for `catalog kind=creature`, though it refuses an unknown one with the names near it: a
   test that wants the Writer to look something up first uses `kind=place`.
 - `drivers/swg-source/gm.test.ts` has a smaller `boot({ script })` for one verb's replies and

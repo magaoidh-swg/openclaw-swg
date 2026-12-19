@@ -28,7 +28,7 @@ the owner to choose from.
 2. **The persona names fit players better than they fit owners.** A player meets one name for
    stories and one for problems, and "GM" is the team's name, which is what players expect a GM to
    be. The confusing part is on the pages: the mode called "game master" is the storyteller, the
-   name "GM" is the staff mode, the Writer name and the Studio chat run the same mode on different
+   name "GM" is the staff mode, the Writer name and the Writers' room chat run the same mode on different
    models, and the Agents page still says three inside agents "run on your agent host".
 3. **The cost is small on Haiku and the limit is wrong.** A turn costs about $0.003 to $0.005 on
    Claude Haiku 5.5 at low effort (measured: 9 live turns for $0.036, eight scenario turns for
@@ -67,13 +67,13 @@ level).
 | **Support** | SWG Source | A player's problem, as a ticket: verify by reading, plan, a person approves, act, ask, close | Everyone, through a name | A tell; a person's decision on its plan (`decided`); a `/report` opens a ticket (no turn) | Reading; `tell`; under `autonomous` (if a person chooses it) a plan whose every call is on its list, 3 a player and 30 a name in a day | Every change, as a plan approved as a whole (policy `all`). Never credits, skills, experience, buffs: refused whatever is approved | 20: reads, `ticket`, `notes`, `quest`, `chronicle advance`, `player` (heal, revive, warp, unfreeze, waypoint), `grant` (one quest item the game's quest tables name) | Built-in, versions and lessons on the Prompts and Memory pages | Session, notes about the player, tickets |
 | **Game master** | SWG Source | Story: quests, scenes, a player's part of an arc | Everyone, through a name (the live server does this); its turns are also started by the game | A tell; a scene's actors sensing a player; its quest finished or a prop found; a player with an open story back; an answer in a window it opened; a decision | Quests with a reward inside the table and the budgets, scenes, narration, waypoints; under `autonomous`, `world place` inside a running phase, 3 a day | A protected character, a reward over the table or a budget, an arc's start or cancel, a world change, a headline, the login message (policy `risky`) | 26: story, arc, world, chronicle, prop, scene, actor, narrate, ask, waypoint only of `player`, resources, reads | Built-in, versions, lessons | Session, notes, stories and their notes, arcs |
 | **Staff** | Both | The team asking for themselves: move me, heal me, give me, spawn around me | The team only: a name for `staff` (admins, with a lowest level) or a list; never for everyone (`forStaff`) | A tell (both engines), a mail (Core3), a decision | Anything on the asker inside the caps and budgets | A gift over the table, a cap or a budget; anything for a protected character | 22 on SWG Source (player, grant, spawn, collection, badge, faction, quest, lots, reads); 10 typed tools on Core3 (inspect, player, grant, spawn, reads), Lua written by the service | Built-in, versions, lessons | Session, notes |
-| **Author** | SWG Source | Writing the world as drafts | The team, through a name (Writer); the Studio chat, story, arc and season jobs for whoever uses the web application | A tell to Writer; a message in the Studio chat; Write a story, an arc, a season | Drafts | Everything reaches the game only after a person approves a draft on the Canon page | 14: canon, draft, story (keeping actions), arc (list, read, roadmap), catalog, find, read, resources | Built-in; the Studio adds its own job prompts (`apps/studio/src/studio/prompts.py`) | Studio conversations (Studio chat), session (Writer) |
+| **Author** | SWG Source | Writing the world as drafts | The team, through a name (Writer); the Writers' room chat, story, arc and season jobs for whoever uses the web application | A tell to Writer; a message in the Writers' room chat; Write a story, an arc, a season | Drafts | Everything reaches the game only after a person approves a draft on the Canon page | 14: canon, draft, story (keeping actions), arc (list, read, roadmap), catalog, find, read, resources | Built-in; the Studio adds its own job prompts (`apps/studio/src/studio/prompts.py`) | Studio conversations (Writers' room chat), session (Writer) |
 | **Narrator** | SWG Source | Recaps, letters, "where was I" | Everyone, through a name (none is bound on the live server) | A tell | Words: `narrate` (a line, a comm call, a mail) | Nothing it holds changes the game | 15 | Built-in, versions, lessons | Session, notes, stories (read) |
 | **Reviewer** | SWG Source | Reads feedback and drafts lessons, prompt versions and issue texts | Nobody in game. A person clicks Review, or the weekly review (off) | The Feedback page, or the weekly schedule | Drafts | Every draft is approved on the Feedback page | 7: guide, news, feedback, proposal, canon, ticket and story (read) | Built-in | Feedback rows |
 | **A character's voice** | SWG Source | One spoken line of a placed character or a scene's actor | Every player near the character | A player speaking to it (the game's event) | One line | Nothing: no tools, no token | None | The character's canon entry | None |
 | **Operator** | Both | A person in the web application | Whoever reaches the web application (no sign-in on the live server) | A click | Every tool but `eval`, `qatool`, `restart`; a person's own call never waits | Nothing | All but three | None | None |
 
-The Studio's jobs, for completeness: Studio chat, Writing a story, Writing an arc and Write a season
+The Studio's jobs, for completeness: Writers' room chat, Writing a story, Writing an arc and Write a season
 run the author mode; Reviewing feedback the reviewer mode; Answering a player in game every name
 answered here; A character answering a player the voice; Writing the news a headline (no tools)
 (`JOBS` in `apps/studio/src/studio/models.py`).
@@ -91,7 +91,7 @@ From the deploy notes of 2026-12-16 and 2026-12-17, without anything private.
 | Core3 | the agent's one name | (external host) | The game's staff only: the game's chat server queues tells from staff alone | No: the external host answers until #240 is deployed | |
 
 Models on the live SWG Source server: Answering a player in game, Claude Haiku 5.5 at low effort;
-Studio chat, stories, arcs and review, Claude Sonnet 5.5 at low effort; Writing the news, Claude
+Writers' room chat, stories, arcs and review, Claude Sonnet 5.5 at low effort; Writing the news, Claude
 Sonnet 5.5 at low effort (the product recommends Haiku for it). The game master's policy is
 "Risky actions wait"; no mode is `autonomous`.
 
@@ -112,8 +112,8 @@ with "GM answers the server's team only", which is the right lesson.
 - Holocron's refusal of a fix ("support or staff handle it") is a sentence of its prompt. The
   player is not told the name to write to. The service knows the names; it could say "For a problem
   with your character, /tell Support" itself, in the turn header, from the names table.
-- **Writer and the Studio chat are one mode on two models.** A tell to Writer runs on the job
-  "Answering a player in game" (Haiku, low), the Studio chat on "Studio chat" (Sonnet, low). The same
+- **Writer and the Writers' room chat are one mode on two models.** A tell to Writer runs on the job
+  "Answering a player in game" (Haiku, low), the Writers' room chat on "Writers' room chat" (Sonnet, low). The same
   request gets a weaker author in game than on the page. See 6.4.
 - **The narrator overlaps the game master.** Holocron, bound to the game master for everyone,
   already recaps stories; the narrator's words-only safety is the reason to have it, and section
@@ -234,7 +234,7 @@ flowchart LR
     end
     subgraph studio["Studio service"]
         runner["Runner<br/>four turns at once"]
-        chatjob["Studio chat, story, arc"]
+        chatjob["Writers' room chat, story, arc"]
         review["Review job"]
         voice["Voice and news"]
     end
@@ -263,7 +263,7 @@ flowchart LR
 | A tell to a name answered here | The intake, after routing | The name's mode; a token made for the turn, naming the asker | The player, as tells from the name |
 | A game event (scene, quest, story, answer) | The intake, through `wake` (`packages/core/desk.ts`) in the player's lane, inside `eventsPerDay` and the day's tokens and cents | The game master's (or the asking turn's) | Nobody: kept on the Turns page (a `scene`, `quest` or `story` turn is quiet), or the player when it answers a turn that was not |
 | A person's decision on a call or plan a turn asked for | The data API, as kind `decided` in that turn's lane | The asking turn's mode and player | The player, with the outcome |
-| The Studio chat, Write a story, an arc, a season | No turn: the Studio's own agent | The author mode, with the author token from the configuration (acts on nobody) | The person in the browser; drafts on the Canon page |
+| The Writers' room chat, Write a story, an arc, a season | No turn: the Studio's own agent | The author mode, with the author token from the configuration (acts on nobody) | The person in the browser; drafts on the Canon page |
 | Review (a click, or weekly) | The data API (`POST /api/reviews`), one at a time | The reviewer, with a review token | Drafts on the Feedback page |
 | A character spoken to | The service, on the game's event | None: words only | The character's line in game |
 
@@ -384,7 +384,7 @@ own.
 - **Connection keys** for MCP: the server's configuration (`SWG_MCP_TOKEN` for the developer,
   `SWG_MCP_TOKEN_<MODE>` for a mode) or a key made on the Agents page (shown once, kept as a hash).
 - **The author token** (`SWG_MCP_TOKEN_AUTHOR`) is three things at once: the author mode's MCP key
-  (the Studio's chat), the runner's key to `/runner` (claim any turn and receive its token, read and
+  (the Writers' room chat), the runner's key to `/runner` (claim any turn and receive its token, read and
   delete any player's kept conversation, end a turn with a reply of its choosing), and the key the
   service uses for the Studio's own service routes (voice, news, scenario turns).
 
@@ -647,9 +647,9 @@ and about nothing between turns.
 | Staff (GM name) | Haiku 5.5, low | ~15,000 (estimated) | ~$0.002 | no day limit set | Yes |
 | Game master (Holocron), tells | Haiku 5.5, low | ~25,000 | $0.003 to $0.005; quest-writing turns hit the token limit | 40 a player, 300 cents a name: ~$0.20 a player, the cents cap is never reached | Lookups yes; writing a level-fitted quest in one turn, not yet shown (#140: level 90 failed on the limit) |
 | Game master, game events | Haiku 5.5, low | ~25,000 | ~$0.004 | 60 a day: ~$0.25 | Yes for "do nothing" and short reactions |
-| Writer (author name) | Haiku 5.5, low (the answer job) | ~20,000 (estimated) | ~$0.004 | | Weaker than the same mode in the Studio chat |
+| Writer (author name) | Haiku 5.5, low (the answer job) | ~20,000 (estimated) | ~$0.004 | | Weaker than the same mode in the Writers' room chat |
 | Narrator | not bound | | | | Haiku is enough |
-| Studio chat | Sonnet 5.5, low | ~20,000 + the conversation | ~$0.05 to $0.15 a reply (estimated) | a person's use | Yes |
+| Writers' room chat | Sonnet 5.5, low | ~20,000 + the conversation | ~$0.05 to $0.15 a reply (estimated) | a person's use | Yes |
 | Writing a story | Sonnet 5.5, low | grows with the lookups | $0.11 measured | a person's use | Yes, shown once against the made-up game |
 | Writing an arc, a season | Sonnet 5.5, low | | ~$0.10 to $0.30 (estimated) | a person's use | Yes; an arc moves the economy for weeks, so a person reads it anyway |
 | Reviewing feedback | Sonnet 5.5, low | reads many rows | ~$0.05 to $0.20 (estimated) | one at a time | Yes |
@@ -668,9 +668,9 @@ reads it before it runs; visible reasoning where a person decides from the model
 | Staff | Haiku 5.5, low | Typed calls on the asker inside caps | prefix ≤ 15,000; request ≤ 40,000 | 10 calls, 120 s |
 | Game master, tells and events that only react | Haiku 5.5, low | Short, frequent, cheap | prefix ≤ 20,000 after 6.5; request ≤ 60,000 | 25 calls, 180 s |
 | Game master, a turn that writes a quest or starts a story | Sonnet 5.5, low, then medium if the scenarios say so | A reward and a level fit decided alone, read by no person before it runs | request ≤ 80,000 | 40 calls, 300 s; cents a turn ≤ 25 |
-| Writer | Sonnet 5.5, low | The same mode and work as the Studio chat | request ≤ 80,000 | 20 calls, 300 s |
+| Writer | Sonnet 5.5, low | The same mode and work as the Writers' room chat | request ≤ 80,000 | 20 calls, 300 s |
 | Narrator | Haiku 5.5, low | Words only | prefix ≤ 10,000 | 8 calls, 90 s |
-| Studio chat, story, arc, season | Sonnet 5.5, low; reasoning shown as a summary | A person works with it and should see why | as the job needs | |
+| Writers' room chat, story, arc, season | Sonnet 5.5, low; reasoning shown as a summary | A person works with it and should see why | as the job needs | |
 | Reviewing feedback | Sonnet 5.5, low; reasoning shown as a summary | A person approves what it drafts from reasons it should see | as the job needs | |
 | Voice | Haiku 5.5, low | One line, latency matters | under 2,000 | |
 | News | Haiku 5.5, low | A rewrite of a headline a person publishes | under 1,000 | |
@@ -681,7 +681,7 @@ low or medium effort falling short, and the scenarios are the measure.
 
 This needs two changes in the product: **a model per name** (or per kind of turn) beside the model
 per job, so that the game master's writing turns and Writer can run on Sonnet while Support stays on
-Haiku; and **reasoning shown** (`thinking.display: "summarized"`) for the Studio chat and the review,
+Haiku; and **reasoning shown** (`thinking.display: "summarized"`) for the Writers' room chat and the review,
 shown to the person and never stored in the model-use rows (principle 7).
 
 ### 6.5 What to cache, and in what order

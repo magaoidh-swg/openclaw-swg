@@ -14,7 +14,7 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   "handback",
   // The resource report reads the game's database and writes the service's own readings: nothing in the game changes.
   "resources",
-  // A draft changes nothing until a person approves it on the Lore page: that is its approval.
+  // A draft changes nothing until a person approves it on the Server lore page: that is its approval.
   "draft",
   // A ticket is the service's record. Its plan waits for a person as a whole, and `act` makes each
   // planned call through runTool, where the call is guarded and recorded as itself.

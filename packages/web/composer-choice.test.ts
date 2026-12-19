@@ -1,4 +1,4 @@
-// The Studio chat's choice as the composer shows it (apps/web/src/lib/composer-choice.ts, #483): what each of the
+// The Writers' room chat's choice as the composer shows it (apps/web/src/lib/composer-choice.ts, #483): what each of the
 // two controls reads as, what the model's menu offers, where a problem is said, and that changing each of the five
 // things changes that one and what follows from it, for the conversation that is open.
 import { describe, expect, it } from "vitest";
@@ -30,7 +30,7 @@ const JOBS = [
 ];
 const chat = (): ChatChoice => starting(null, JOBS, PROVIDERS)!;
 
-describe("the Studio chat's choice in the composer", () => {
+describe("the Writers' room chat's choice in the composer", () => {
   it("reads the model's control as the model and its effort", () => {
     expect(modelLabel(chat(), PROVIDERS)).toEqual({ model: "claude-sonnet-5-5", effort: "Low", text: "claude-sonnet-5-5 · Low", unset: false });
     expect(modelLabel({ ...chat(), effort: "xhigh" }, PROVIDERS).text).toBe("claude-sonnet-5-5 · Extra high");

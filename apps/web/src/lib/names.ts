@@ -22,7 +22,7 @@ export function keptNote(name: { name: string; mode: string }, modes: ReadonlyAr
   const mode = modes.find((m) => m.name === name.mode);
   if (!mode || mode.inside) return undefined;
   if (name.mode === "author")
-    return `The Writer works in the web application only and is not reached from the game, so ${name.name} was switched off and kept: its notes, prompt versions and conversations can still be read. The team writes lore, stories, arcs and the roadmap in the Studio, and tries a draft story in game with "Rehearse it in game" on its page on the Lore page. Give ${name.name} to another agent, or remove it.`;
+    return `The Writer works in the web application only and is not reached from the game, so ${name.name} was switched off and kept: its notes, prompt versions and conversations can still be read. The team writes lore, stories, arcs and the roadmap in the Writers' room, and tries a draft story in game with "Rehearse it in game" on its page under Server lore. Give ${name.name} to another agent, or remove it.`;
   return `${name.name} belongs to an agent that answers nobody in game: it answers nothing. Give it to another agent, or remove it.`;
 }
 
@@ -250,7 +250,7 @@ export const TURN_STATE_WORDS: Record<string, { label: string; means: string }> 
   running: { label: "Running", means: "The model is working on it now. Stop ends it at once." },
   done: { label: "Answered", means: "The model answered, and the answer was sent to the player." },
   undelivered: { label: "Not delivered", means: "The model answered, but the answer could not be sent. It is kept here, and not sent later." },
-  expired: { label: "Expired", means: "Nothing ran it within ten minutes: is the Studio's runner up, and the mode's agent on?" },
+  expired: { label: "Expired", means: "Nothing ran it within ten minutes: is the Studio service's runner up, and the mode's agent on?" },
   timed_out: { label: "Too long", means: "It ran out of time, and was stopped." },
   over_limit: { label: "Over a limit", means: "It made too many tool calls or used too many tokens, and was stopped." },
   failed: { label: "Failed", means: "The model or its key could not be used, or the model answered nothing." },

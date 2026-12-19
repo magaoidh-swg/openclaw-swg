@@ -1,5 +1,5 @@
 // One conversation with the Writer above the pages (#481): a single runtime in place of one in each form's box and
-// one in the Studio page. The panel shows its thread beside every page and the Studio page shows it at full width.
+// one in the Writers' room. The panel shows its thread beside every page and the Writers' room shows it at full width.
 // A form a person has open lends it the form's tools, which run here in the page on the form's own state; the
 // Writer saves nothing and approves nothing. Which conversation it talks in is kept by the browser, never by a
 // server: the Studio stores conversations as it did. The rules are lib/writer-panel.ts.
@@ -331,7 +331,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   );
 
   // The Studio's own word of itself and what can be chosen: asked when the server has it, and again whenever the
-  // panel or the Studio page is opened, so that a model saved on the Settings page is there without a reload.
+  // panel or the Writers' room is opened, so that a model saved on the Settings page is there without a reload.
   const shown = has && (open || atStudio);
   useEffect(() => {
     if (!has) return;
@@ -351,7 +351,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
 
   // The conversation this browser talked in last is read once; one that is gone is forgotten without a word.
   useEffect(() => {
-    // the Studio page opens the one its address names, and it asked first
+    // the Writers' room opens the one its address names, and it asked first
     if (!has || !first.conversation || talking.current || reads.current) return;
     const id = first.conversation;
     void openConversation(id).then((found) => {

@@ -518,7 +518,7 @@ async def test_asking_again_ends_the_turn_that_waits(page: Page) -> None:
     stored = await page.stored()
     assert [message["role"] for message in stored] == ["user", "assistant", "user", "assistant"]
     assert [part["type"] for part in stored[1]["parts"]] == ["tool-call", "tool-result", "tool-call"]
-    # an ordinary turn holds no form tool, and from the panel no tool that saves (#481): only the Studio page's does
+    # an ordinary turn holds no form tool, and from the panel no tool that saves (#481): only the Writers' room's does
     assert sorted(spec["name"] for spec in page.model.prompts[-1]["specs"]) == ["lore"]
     assert "THIS TURN COMES FROM A FORM" not in str(page.model.prompts[-1]["system"])
     assert (await page.answer("t2", "Set: title.")).status_code == 409
@@ -624,7 +624,7 @@ def test_the_page_tools_of_a_request() -> None:
         assert name not in every
         with pytest.raises(ValueError, match=f"{name}: not a tool"):
             offered(["add_phase", name], lore_new)
-    # what each page offers besides its forms: the moves, and a filter where it shows a list; the Studio page none
+    # what each page offers besides its forms: the moves, and a filter where it shows a list; the Writers' room none
     assert pages()["/turns"].tools == frozenset({"open_page", "open_entry", "set_filter"})
     assert pages()["/author"].tools == frozenset()
     assert pages()["/tickets/:id"].tools >= {"fill_form"}
@@ -810,7 +810,7 @@ async def test_the_writer_opens_another_page_and_fills_its_form_in_one_turn(page
     ]
     text = told[0]["content"][0]["text"]
     assert answered(text).startswith("Opened /lore/new?kind=theme.")
-    assert "[Written by the service: the page open now is Lore" in text
+    assert "[Written by the service: the page open now is Server lore" in text
     # and what the new page holds, from the request, as data after the service's words
     assert blocks(text)[1]["form"]["fields"] == {"title": "(empty)", "summary": "Spice is short.", "text": "(empty)"}
     assert "Your page tools from now on: open_entry, open_page, set_fields." in text

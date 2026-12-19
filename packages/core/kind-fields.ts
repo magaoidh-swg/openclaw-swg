@@ -4,7 +4,7 @@
  *   KIND_DATA_FIELDS
  *     → checkContent (content.ts): a save, a check and the tool `draft` refuse a key of `data` the kind does not have
  *     → the field tables of docs/design/domain.md (`bun run gen`)
- *     → the pages (content-form.generated.ts): the Lore page lists what an entry holds and its kind does not
+ *     → the pages (content-form.generated.ts): the Server lore page lists what an entry holds and its kind does not
  *
  * It stands in a file of its own because content.ts reads it and content-form.ts reads content.ts; content-form.ts
  * hands it on, so whoever describes an entry's fields finds it there. Pure: no I/O.

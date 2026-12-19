@@ -1367,7 +1367,7 @@ describe("an arc's phase and its playable stories", () => {
     const grants = () => calls.filter((c) => c.method === "grant").map((c) => `${c.params.player}: ${c.params.kind} ${c.params.count ?? ""}`.trim());
     const story = /draft (\S+) saved/.exec(await server.gm.draft(crate))?.[1] ?? "";
     // a phase names only an approved playable story of the lore
-    await expect(server.gm.draft(crates([story]))).rejects.toThrow(/names the story .*, which is draft: a person approves it on the Lore page first/);
+    await expect(server.gm.draft(crates([story]))).rejects.toThrow(/names the story .*, which is draft: a person approves it on the Server lore page first/);
     await expect(server.gm.draft(crates(["no-such-story"]))).rejects.toThrow(/names the story no-such-story, which is not in the lore/);
     await store.setContentState(story, "approved", "operator", "2026-12-16T12:00:00.000Z");
     // nor one played outside where the arc applies
@@ -2003,7 +2003,7 @@ describe("a playable story", () => {
     expect(sceneCalls().at(-1)?.params).toMatchObject({ mobile: "commoner", name: "Sera Venn" });
   });
 
-  it("a story's step list names a cast entry by its title, on the Lore page and in story action=read, and says when the entry is gone (#524)", async () => {
+  it("a story's step list names a cast entry by its title, on the Server lore page and in story action=read, and says when the entry is gone (#524)", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-cast-name-")), "stories.db");
     const { server } = await boot(file, ["kira"]);
     const store = await sharedStore({ file }, {});
@@ -2044,7 +2044,7 @@ describe("a playable story", () => {
     const http = await serveHttp({ name: "test", version: "0.0.0", instructions: "", role: "developer", tools: [] }, { port: 0, host: "127.0.0.1", token: "t".repeat(32), web });
     closers.push(() => new Promise((done) => http.close(() => done(undefined))));
     const outline = async () => ((await (await fetch(`http://127.0.0.1:${(http.address() as AddressInfo).port}/api/content/${id}`)).json()) as { outline?: string }).outline ?? "";
-    // the Lore page's "What happens, step by step"
+    // the Server lore page's "What happens, step by step"
     const page = await outline();
     expect(page).toContain(`Cast: Mara Venn [cast ${mara}]`);
     expect(page).toContain('Mara Venn: "You came."');
@@ -2937,7 +2937,7 @@ describe("world", () => {
       const signal = /draft (\S+) saved/.exec(reply)?.[1] ?? "";
       expect(signal).not.toBe("");
       expect((await store.getContent(signal))?.state).toBe("draft");
-      expect(reply).toContain("WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Lore and Roadmap pages before approving it:");
+      expect(reply).toContain("WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Server lore and Roadmap pages before approving it:");
       expect(reply).toContain(`- Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21).  (${watch})`);
       expect(reply).toContain("- This server runs 2 at once (Settings), so it could run beside them; a person decides whether it should.");
       expect(reply).toContain(`send the draft again with id=${signal}`);
@@ -5913,7 +5913,7 @@ describe("approvals: a risky action waits for a person", () => {
       await end(s.n, { state: "done", reply: "A person is being asked." });
       await approvals.refuse(plan, "operator", "ask again tomorrow");
       await woken(s, plan, "(the plan of ticket 1) in turn");
-      // the author parks nothing: every tool it holds reads, or saves a draft a person approves on the Lore page
+      // the author parks nothing: every tool it holds reads, or saves a draft a person approves on the Server lore page
       const author = roleNamed("author")?.tools;
       expect(Array.isArray(author) && author.filter((tool: string) => changesSomething(tool, {}) && tool !== "story" && tool !== "arc")).toEqual([]);
     });
@@ -6354,7 +6354,7 @@ describe("approvals: a risky action waits for a person", () => {
       await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: true, limits: limitsOf({}) }, "upgrade", new Date().toISOString());
       await tell("mira", "draft a theme about a spice shortage", "Writer");
       expect((await store.tells({ from: "mira" }))[0]).toMatchObject({ to: "Writer", decision: "refused", reason: "external" });
-      expect(told.at(-1)).toBe("Writer -> mira: Writer is not in the game: Writer works in this server's web application (the Studio), with the people who write the world.");
+      expect(told.at(-1)).toBe("Writer -> mira: Writer is not in the game: Writer works in this server's web application (the Writers' room), with the people who write the world.");
       expect(await claim()).toBeUndefined();
       // switched on in the store by hand, the runner still runs no turn as the Writer: it is not inside
       await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", new Date().toISOString());
@@ -8026,7 +8026,7 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     expect(filled.phases[0]?.world?.[0]).toMatchObject({ planet: "naboo", x: -4100, z: 3900 });
     expect(filled.from).toEqual({ pattern: "rush-pattern", type: "Oxaxis", planet: "naboo" });
     expect(game.calls.filter((c) => c.method === "resource")).toMatchObject([{ target: "10", params: { action: "richest", type: "Oxaxis", scene: "naboo" } }]);
-    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo (its richest point -4100, 3900): it waits for a person on the Lore page`);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo (its richest point -4100, 3900): it waits for a person on the Server lore page`);
     // one draft of a pattern waits at a time, and a type is drafted once
     expect(await game.server.gm.draftFromPatterns()).toEqual([]);
     await store.setContentState(id ?? "", "archived", "operator", new Date(NOW).toISOString());
@@ -8045,7 +8045,7 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     const draft = await store.getContent(id ?? "");
     expect(draft).toMatchObject({ kind: "arc", state: "draft", title: "The Oxaxis rush on naboo" });
     expect(Object.keys(JSON.parse(draft?.data ?? "{}")).sort()).toEqual(["from", "phases"]);
-    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo: it waits for a person on the Lore page. Left out of the draft: data.tone, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Lore page`);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo: it waits for a person on the Server lore page. Left out of the draft: data.tone, which the pattern holds and an arc does not have; the pattern is refused at its next save until it is taken out on the Server lore page`);
     // the pattern itself is as it was
     expect(JSON.parse((await store.getContent("rush-pattern"))?.data ?? "{}")).toEqual(pattern);
   });
@@ -8618,7 +8618,7 @@ describe("the Writer fills in an arc's form and a story's, and suggests a value 
   /**
    * The made-up game with what stands between the Writer and a saved arc: the author's tools (what the Writer looks
    * names up with), the web application's check that saves nothing and its save route, wired to the game as main.ts
-   * wires them, and the form as the Lore page holds it, with its tools run as the page runs them.
+   * wires them, and the form as the Server lore page holds it, with its tools run as the page runs them.
    */
   async function page(kind: "arc" | "story" | "cast" = "arc", open: Partial<LoreDraft> = {}) {
     const file = join(mkdtempSync(join(tmpdir(), "swg-form-")), "stories.db");

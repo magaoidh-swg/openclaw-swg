@@ -1,5 +1,5 @@
 // The Writer's panel (#481): one conversation with the Writer that a person carries from page to page, in a panel
-// beside the page and at full width on the Studio page. One runtime above the pages holds it
+// beside the page and at full width in the Writers' room. One runtime above the pages holds it
 // (components/writer-provider.tsx); a form a person has open lends it its tools, and the box on the form types into
 // it (components/describe-box.tsx). This file is its rules, without React: what a browser keeps of the panel, where
 // it is shown, what a request carries, and which ask a suggestion's own tools belong to.
@@ -55,7 +55,7 @@ export function keptFrom(stored: string | null | undefined): Kept {
 
 export const keptAs = (kept: Kept): string => JSON.stringify(kept);
 
-/** The panel is on every page but the Studio's: that page holds the same conversation at full width. */
+/** The panel is on every page but the Writers' room, which holds the same conversation at full width. */
 export const panelOn = (pathname: string): boolean => pathname !== "/author" && !pathname.startsWith("/author/");
 
 /**

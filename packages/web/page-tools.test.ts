@@ -42,7 +42,7 @@ describe("open_entry", () => {
       expect(move.ok, entry).toBe(false);
       if (!move.ok) oneSentence(move.refused);
     }
-    // "new" is the Lore page's form, not an entry
+    // "new" is the Server lore page's form, not an entry
     expect(entryAddress({ page: "/lore/:id", entry: "new" }).ok).toBe(false);
     expect(entryAddress({ page: "/settings", entry: "x" }).ok).toBe(false);
   });

@@ -1,5 +1,5 @@
 // The Writer as every page reaches it (#481): one conversation, held above the pages by
-// components/writer-provider.tsx and shown in the panel (components/writer-panel.tsx) and on the Studio page. A
+// components/writer-provider.tsx and shown in the panel (components/writer-panel.tsx) and in the Writers' room. A
 // form lends it its tools while it is open (components/describe-box.tsx). The rules are lib/writer-panel.ts; this
 // file is the context and its hook.
 import { createContext, useContext } from "react";

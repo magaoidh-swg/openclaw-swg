@@ -1,7 +1,7 @@
 // The setting offered to a server whose lore has none (#335): a draft for the owner to edit and approve. Until a
 // setting is approved, a character that answers by itself knows only its own facts.
 
-/** Whether the Lore page offers the starting setting: no setting entry at all, in any state. */
+/** Whether the Server lore page offers the starting setting: no setting entry at all, in any state. */
 export const offersSetting = (kinds: readonly string[]): boolean => !kinds.includes("setting");
 
 /**

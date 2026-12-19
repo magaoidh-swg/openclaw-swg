@@ -209,7 +209,7 @@ export function TurnsPage() {
           <Link className="underline underline-offset-4" to="/agents">
             Agents page
           </Link>
-          , and the Studio&apos;s runner answers its tells.
+          , and the Studio service&apos;s runner answers its tells.
         </p>
       ) : null}
       <DataList<Turn>

@@ -2011,7 +2011,7 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
   },
   // 46: the three template kinds are retired (issue #482, domain.md D1 and D4). Every entry of them that is not archived
   // is archived, with a line in its history by `upgrade` that says from which state, as a person's move writes it. Its
-  // title, summary, text, data, scope and version are kept: the store still reads it, and the Lore page opens it. No
+  // title, summary, text, data, scope and version are kept: the store still reads it, and the Server lore page opens it. No
   // other entry is touched. The kinds are written out here, never imported (RETIRED_KINDS may change).
   {
     id: 46,

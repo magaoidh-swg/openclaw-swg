@@ -47,7 +47,7 @@ describe("what a browser keeps of the panel", () => {
 });
 
 describe("where the panel is shown", () => {
-  it("is every page but the Studio's, which holds the same conversation at full width", () => {
+  it("is on every page except the Writers' room, which holds the same conversation at full width", () => {
     for (const path of ["/", "/lore", "/lore/new", "/lore/abc", "/news", "/settings", "/authors", "/activity"]) expect(panelOn(path), path).toBe(true);
     for (const path of ["/author", "/author/", `/author/${ID}`]) expect(panelOn(path), path).toBe(false);
   });

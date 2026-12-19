@@ -88,7 +88,7 @@ class PageInfo(BaseModel):
 
 @cache
 def registry() -> dict[str, Any]:
-    """The generated page descriptions and tool definitions shipped with the Studio."""
+    """The generated page descriptions and tool definitions shipped with the Studio service."""
     return json.loads(PAGES_FILE.read_text(encoding="utf-8"))
 
 
@@ -238,7 +238,7 @@ class PageState(BaseModel):
 NO_SAVING = (
     "- From this page you save nothing and change nothing: this turn holds no tool that saves, approves or changes the"
     " game or the store, whatever the instructions above say about drafts. Look things up, answer and explain. When"
-    " they want something written and saved, say that the Writer drafts on the Studio page (the Studio, under Write)."
+    " they want something written and saved, say that the Writer drafts in the Writers' room (under Story content)."
 )
 NO_PAGE = (
     "THIS TURN NAMES NO PAGE (written by the service)\n"

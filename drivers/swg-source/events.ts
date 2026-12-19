@@ -9,9 +9,9 @@
  *     an account is paid once a year
  *   the event intake (server.ts → gm.gameEvents) → seen: the herald's near, left and heard, and every logout, as
  *     presence intervals in the store
- *   close (at the end, or a person on the Lore page) → one payout for each account that attended, paid at the
+ *   close (at the end, or a person on the Server lore page) → one payout for each account that attended, paid at the
  *     character's next login through the payout path of the arcs (gm.ts payNow → grant), once
- *   the Lore page → view: who attended, by character, and what was paid
+ *   the Server lore page → view: who attended, by character, and what was paid
  *
  * Everything the game is asked goes through the functions this is given, so the made-up game of the tests plays it.
  */
@@ -54,7 +54,7 @@ export interface EventDeps {
   payPending: () => void;
 }
 
-/** What the Lore page shows of an event that counts attendance. */
+/** What the Server lore page shows of an event that counts attendance. */
 export interface EventView {
   event: string;
   /** waiting, open, closing (ended, accounts still being read) or closed; "not yet" before it opened. */
@@ -326,7 +326,7 @@ export function createEvents(d: EventDeps) {
       return closeRun(store, run, run.closed ?? now, now, signal);
     },
 
-    /** What the Lore page shows. Undefined when the event counts no attendance. */
+    /** What the Server lore page shows. Undefined when the event counts no attendance. */
     async view(event: string): Promise<EventView | undefined> {
       const store = await d.store();
       const c = await store.getContent(event);

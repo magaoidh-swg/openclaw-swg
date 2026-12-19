@@ -60,7 +60,7 @@ function AccessSection() {
   );
 }
 
-const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
+const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Writers' room chat", environment: "from the server's own configuration" };
 
 /** One provider: its key and its address. The key field is write-only. */
 export function ProviderCard({ provider, onSaved }: { provider: ProviderSetting; onSaved: (s: StudioSettings) => void }) {
@@ -272,8 +272,8 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
             {busy ? (job.job === "voice" ? "Asking eight questions…" : "Working…") : "Try it"}
           </Button>
           {job.source === "settings" ? (
-            <Button variant="ghost" disabled={busy} onClick={() => act(() => studio.clearJob(job.job), job.job === "chat" ? "Back to the server's own configuration" : "It follows Studio chat again")}>
-              {job.job === "chat" ? "Use the server's own configuration" : "Follow Studio chat"}
+            <Button variant="ghost" disabled={busy} onClick={() => act(() => studio.clearJob(job.job), job.job === "chat" ? "Back to the server's own configuration" : "It follows Writers' room chat again")}>
+              {job.job === "chat" ? "Use the server's own configuration" : "Follow Writers' room chat"}
             </Button>
           ) : null}
         </div>
@@ -397,7 +397,7 @@ export function SettingsPage() {
           <Section title="A model for each job">
             <p className="text-sm text-muted-foreground">
               A job is one kind of work a model does here.
-              {settings.jobs.some((j) => j.job === "chat") ? " For the Studio's jobs this is what a new conversation starts with; a conversation can choose another model." : ""} An agent given a model of its own on the Agents page uses that one instead.
+              {settings.jobs.some((j) => j.job === "chat") ? " For the Writers' room this is what a new conversation starts with; a conversation can choose another model." : ""} An agent given a model of its own on the Agents page uses that one instead.
             </p>
             {settings.jobs_note ? <p className="text-sm text-muted-foreground">{settings.jobs_note}</p> : null}
             <div className="flex flex-col gap-3">

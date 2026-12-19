@@ -570,7 +570,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
               <p className="text-sm">{mode.actsText}</p>
             </Part>
           ) : null}
-          {mode ? <Policy mode={mode} title={title} actions={shared.modes?.actions ?? false} onSaved={shared.setModes} {...(role === "author" ? { note: "Every draft waits for you on the Lore page, whatever is chosen here." } : {})} /> : null}
+          {mode ? <Policy mode={mode} title={title} actions={shared.modes?.actions ?? false} onSaved={shared.setModes} {...(role === "author" ? { note: "Every draft waits for you on the Server lore page, whatever is chosen here." } : {})} /> : null}
           {mode ? <Autonomy mode={mode} title={title} actions={shared.modes?.actions ?? false} onSaved={shared.setModes} /> : null}
           {mode ? (
             <Part
@@ -652,7 +652,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
             }
           >
             {model ? <ModelPart key={`${model.provider}-${model.model}-${model.effort}-${model.own}`} role={role} title={title} model={model} shared={shared} /> : null}
-            {inside && !model ? <p className="text-sm text-muted-foreground">{shared.studioProblem ? `The Studio service is not answering: ${shared.studioProblem}` : "This stack has no Studio job that answers players: nothing in game is answered here."}</p> : null}
+            {inside && !model ? <p className="text-sm text-muted-foreground">{shared.studioProblem ? `The Studio service is not answering: ${shared.studioProblem}` : "This stack has no job that answers players: nothing in game is answered here."}</p> : null}
             {role === "gamemaster" && shared.settings?.jobs.some((j) => j.job === "voice") ? (
               <Part title="Characters' voices">
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -668,7 +668,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
                   <JobLine job="arc" shared={shared} />
                 </dl>
               ) : (
-                <p className="text-sm text-muted-foreground">{shared.studioProblem ? `The Studio service is not answering: ${shared.studioProblem}` : "This stack has no Studio job that writes."}</p>
+                <p className="text-sm text-muted-foreground">{shared.studioProblem ? `The Studio service is not answering: ${shared.studioProblem}` : "This stack has no job that writes."}</p>
               )
             ) : null}
           </Group>
@@ -725,7 +725,7 @@ function AgentTab({ agent, shared }: { agent: Agent; shared: Shared }) {
                   sort={{ by: "label", dir: "asc" }}
                   text={(b) => `${b.label} ${b.job} ${b.slot}`}
                   find="A job, e.g. story"
-                  empty="No prompt of a Studio job."
+                  empty="No prompt of a job."
                 >
                   {(page) =>
                     page.map((b) => (

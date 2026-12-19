@@ -1,7 +1,7 @@
 """One run of a Studio job on one description, against one game master service (issue #112).
 
 The scenario of a story from one description (``drivers/swg-source/scenarios/``) starts the game master service over
-a made-up game; this runs the Studio's own authoring agent (``agent.StrandsRunner``, as the Studio's chat runs it)
+a made-up game; this runs the Studio's own authoring agent (``agent.StrandsRunner``, as the Writers' room chat runs it)
 once, with the job's model from the environment (``STUDIO_MODEL_*``; ``models.from_environment``: the story job's
 recommended model is Claude Sonnet 5.5 at low effort), and prints one JSON line: how it ended, its answer, the tools
 it called, its tokens and its cost by the Studio's price list.
@@ -89,7 +89,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="studio.story_once", description=__doc__)
     parser.add_argument("--core", required=True, help="the game master service, such as http://127.0.0.1:18080")
     parser.add_argument("--job", default="story", choices=sorted(JOBS), help="the job whose model and prompt run it")
-    parser.add_argument("text", help="what the person says in the Studio")
+    parser.add_argument("text", help="what the person says in the Writers' room")
     options = parser.parse_args()
     if not os.environ.get("STUDIO_MCP_TOKEN"):
         sys.exit("set STUDIO_MCP_TOKEN: the service's author key")

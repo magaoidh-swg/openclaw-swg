@@ -40,7 +40,7 @@ export async function storyProblemsIn(store: Store, c: ArcEntry): Promise<string
       const at = `${phaseName(phase, i)} names the story ${id}`;
       if (!story) problems.push(`${at}, which is not in the lore (lore kind=story lists the playable stories)`);
       else if (story.kind !== "story") problems.push(`${at}, which is not a playable story but ${story.kind === "arc" || story.kind === "event" ? "an" : "a"} ${story.kind}`);
-      else if (!CANON_STATES.includes(story.state)) problems.push(`${at} ("${story.title}"), which is ${story.state}: a person approves it on the Lore page first`);
+      else if (!CANON_STATES.includes(story.state)) problems.push(`${at} ("${story.title}"), which is ${story.state}: a person approves it on the Server lore page first`);
       else if (c.scope?.planets.length) {
         const outside = entryPlanets(story).filter((p) => !c.scope?.planets.includes(p));
         if (outside.length) problems.push(`${at} ("${story.title}"), which is played on ${outside.join(", ")}, outside where the arc applies (${scopeWords(c.scope)})`);
