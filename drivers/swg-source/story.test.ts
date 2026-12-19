@@ -9738,7 +9738,7 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
 
   it("a world place refused for want of the lease renews it once and is sent again; a second refusal is said plainly and kept to try later", async () => {
     const { server, calls, ten } = await boot(undefined, ["kira"], false, TEN);
-    const placed = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: "object/tangible/furniture/all/shared_frn_all_chair_wooden_s1.iff", planet: "tatooine", x: 3470, z: -4850 }));
+    const placed = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 3470, z: -4850 }));
     expect(placed).toContain("in the game now");
     const sent = calls.filter((c) => c.method === "world" || c.method === "lease").map((c) => `${c.method} ${c.params.action}`);
     // refused, the lease renewed on every process, then the same place sent again with a new id
@@ -9751,7 +9751,7 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
     ten.refuseRenew = true;
     const renewsBefore = calls.filter((c) => c.method === "lease").length;
     const placesBefore = calls.filter((c) => c.method === "world" && c.params.action === "place").length;
-    const refused = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: "object/tangible/furniture/all/shared_frn_all_chair_wooden_s1.iff", planet: "tatooine", x: 3471, z: -4850 }));
+    const refused = await asPerson("operator", () => server.gm.world({ action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 3471, z: -4850 }));
     expect(refused).toContain("NOT in the game: the bridge is not leased on this game server (lease action=renew first); nothing placed. It is tried again every few minutes");
     // one renewal tried on each process; the game refused it, so the place is not sent again: never a loop
     expect(calls.filter((c) => c.method === "lease").length - renewsBefore).toBe(2);
