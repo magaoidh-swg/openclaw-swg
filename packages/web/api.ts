@@ -32,12 +32,12 @@ import { REVIEW_WEEKLY_KEY, ReviewProblem, type ReviewDesk } from "../core/revie
 import { NoteProblem, noteCharacter, noteName, noteRoom, noteText } from "../core/notes.js";
 import { readSession, sessionParts } from "../core/sessions.js";
 import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot, PROMPT_SLOTS, PromptProblem, promptHash } from "../core/prompts.js";
-import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
+import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, PHASE_BAR_KEY, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, configSettingTold, ContentProblem, retiredRefusal } from "../core/content.js";
 import { forceWords, inForce, whenOf, windows } from "../core/when.js";
 import { standingState, standingWords, THEMES_AT_ONCE_KEY, THEMES_AT_ONCE_MAX, themeProblemsIn, themeRefusal, themesAtOnce, themesNow, themeSpans, timeWords, type ThemeStanding } from "../core/themes.js";
-import type { ResourceFacts } from "../core/arc.js";
+import type { GameFacts } from "../core/arc.js";
 import { KIND_WORDS } from "../core/kind-fields.js";
 import { arcPhases, checkDraft, storyRefusal, type CheckDeps, type NameAsker } from "../core/content-check.js";
 import { checkScope, entryPlanets, matchesScope, matchesSide, namesWho, ScopeProblem, SIDES, whoWords, type SideFilter } from "../core/scope.js";
@@ -432,6 +432,8 @@ export interface WebOptions {
   verifyArc?: (phases: ArcPhase[]) => Promise<string[]>;
   /** What is wrong with an event's fields as the game is now: a holiday it cannot start. None when the game cannot be asked. */
   verifyEvent?: (data: string) => Promise<string[]>;
+  /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). None when the game cannot be asked. */
+  verifyTheme?: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">) => Promise<string[]>;
   /** The game's shipped holidays for the Settings page: its keys, what runs, the events that name each. Unset: this server has none. */
   holidays?: () => Promise<unknown>;
   /**
@@ -482,7 +484,7 @@ export interface WebOptions {
    * The resource report's newest reading as a condition reads it, for a theme that is out of force when a fact of the
    * game is true (#486). Unset, or no reading: such a theme is not in force, and its standing says why.
    */
-  resourceFacts?: () => Promise<ResourceFacts | undefined>;
+  resourceFacts?: () => Promise<GameFacts | undefined>;
   /**
    * The game's names by kind, for the selects of the forms (#432, packages/core/catalog.ts): `search` answers the rows that
    * hold a text, `one` whether the game has one name, with nothing saved. Neither throws. Unset: this server has no game to read.
@@ -595,7 +597,7 @@ interface ThemeView {
 }
 const themeView = (s: ThemeStanding, titles?: ReadonlyMap<string, string>): ThemeView => ({ state: standingState(s), on: s.on, ...(s.switchedBy ? { switchedBy: s.switchedBy } : {}), ...(s.switchedAt ? { switchedAt: s.switchedAt } : {}), time: timeWords(s.theme, titles), why: s.why });
 
-async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean, resource?: ResourceFacts) {
+async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean, resource?: GameFacts) {
   const settings = scheduleSettings(await store.settings());
   const arcs = await roadmapArcs(store);
   const all = bars(arcs, nowMs);
@@ -710,8 +712,8 @@ export function createWeb(o: WebOptions): WebHandler {
 
   /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
   /** The resource report's newest reading, for a theme's fact of the game; undefined when there is none. Never throws. */
-  const resourceNow = async (): Promise<ResourceFacts | undefined> => (o.resourceFacts ? o.resourceFacts().catch(() => undefined) : undefined);
-  const checkDeps = (store: Store): CheckDeps => ({ store, ground: o.groundPlanets, verifyStory: o.verifyStory, verifyArc: o.verifyArc, verifyEvent: o.verifyEvent, names: o.confirmNames });
+  const resourceNow = async (): Promise<GameFacts | undefined> => (o.resourceFacts ? o.resourceFacts().catch(() => undefined) : undefined);
+  const checkDeps = (store: Store): CheckDeps => ({ store, ground: o.groundPlanets, verifyStory: o.verifyStory, verifyArc: o.verifyArc, verifyEvent: o.verifyEvent, verifyTheme: o.verifyTheme, names: o.confirmNames });
 
   const signedIn = (req: IncomingMessage): boolean => {
     if (password === undefined) return true;
@@ -956,6 +958,10 @@ export function createWeb(o: WebOptions): WebHandler {
         if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
       }
       // A theme's time names an event and arcs that exist (#486): one that named nothing real would never be in force.
+      if (held.kind === "theme" && body.state === "approved" && o.verifyTheme) {
+        const problems = await o.verifyTheme(held);
+        if (problems.length) return json(res, 400, { error: `The theme names something this game does not have, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+      }
       if (held.kind === "theme" && body.state === "approved") {
         const problems = await themeProblemsIn(store, held, true);
         if (problems.length) return json(res, 400, { error: `It was not approved: ${themeRefusal(held.title, problems)}` });
@@ -1390,7 +1396,9 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its settings (SWG_MCP_WEB_ACTIONS)" });
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
       const at = new Date(now()).toISOString();
-      if (body.on === undefined && body.atOnce === undefined && body.themesAtOnce === undefined) return json(res, 400, { error: "on: true or false; atOnce: how many arcs the schedule runs at once; themesAtOnce: how many themes are in force on one planet at once" });
+      if (body.on === undefined && body.atOnce === undefined && body.themesAtOnce === undefined && body.bar === undefined) return json(res, 400, { error: "on: true or false; atOnce: how many arcs the schedule runs at once; themesAtOnce: how many themes are in force on one planet at once; bar: true or false" });
+      // the countdown bar of a phase's last hour (#396): off unless a person switches it on
+      if (body.bar !== undefined && typeof body.bar !== "boolean") return json(res, 400, { error: "bar: true to show the game's countdown bar in a phase's last hour to the characters of its ledger who are online, false to stop" });
       // how many themes are in force on one planet at once (#486): over it, the ones that began first stay
       const themes = body.themesAtOnce;
       if (themes !== undefined && (typeof themes !== "number" || !Number.isInteger(themes) || themes < 1 || themes > THEMES_AT_ONCE_MAX)) return json(res, 400, { error: `themesAtOnce: a whole number from 1 to ${THEMES_AT_ONCE_MAX}` });
@@ -1400,6 +1408,7 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.on === "boolean") await store.setSetting(SCHEDULE_ON_KEY, body.on ? "on" : "off", "operator", at);
       if (typeof many === "number") await store.setSetting(ARCS_AT_ONCE_KEY, String(many), "operator", at);
       if (typeof themes === "number") await store.setSetting(THEMES_AT_ONCE_KEY, String(themes), "operator", at);
+      if (typeof body.bar === "boolean") await store.setSetting(PHASE_BAR_KEY, body.bar ? "on" : "off", "operator", at);
       return json(res, 200, await scheduleView(store));
     }
     const closeOf = /^\/api\/events\/([a-z0-9-]{1,80})\/close$/.exec(path);
@@ -2096,6 +2105,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const runs = await store.listArcRuns();
       const arcs = await store.listContent({ kind: "arc" });
       const places = await store.listArcSchedules();
+      // the facts a running phase's until reads (the resource report, who holds a war region), read once for the page
+      const facts = runs.some((r) => r.state === "running" || r.state === "suspended") ? await resourceNow() : undefined;
       return json(
         res,
         200,
@@ -2106,7 +2117,7 @@ export function createWeb(o: WebOptions): WebHandler {
           const armed = places.find((p) => p.arc === arc.id);
           // the playable stories its phases name (#497), and which of them the lore no longer holds
           const stories = phases.some((ph) => ph.stories?.length) ? await namedStories(store, arc) : [];
-          return { arc, run, phases, ...(stories.length ? { stories } : {}), outcomes: outcomesOf(arc), audience: audienceOf(arc), ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
+          return { arc, run, phases, ...(stories.length ? { stories } : {}), outcomes: outcomesOf(arc), audience: audienceOf(arc), ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}), standing: run ? standing(run, phases, now(), facts) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
         })),
       );
     }
@@ -2138,7 +2149,7 @@ export function createWeb(o: WebOptions): WebHandler {
         audience: audienceOf(arc),
         // the sides and levels the service holds the arc to (#496); the line above is one kept from before, told as written
         ...(namesWho(arc.scope) ? { who: whoWords(arc.scope) } : {}),
-        standing: run ? standing(run, phases, now()) : undefined,
+        standing: run ? standing(run, phases, now(), await resourceNow()) : undefined,
         log: await store.arcLog(id, 200),
         budget: await (async () => {
           const spent = await store.giftSum({ arc: id });

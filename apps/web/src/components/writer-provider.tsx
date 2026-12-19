@@ -6,13 +6,15 @@
 import { AssistantRuntimeProvider, type ThreadMessageLike } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { studio, type Conversation, type StudioInfo, type StudioSettings } from "@/lib/api";
 import { starting, switchJob, type ChatChoice } from "@/lib/chat-choice";
 import { NOTHING_CHOSEN } from "@/lib/composer-choice";
 import { FORM_STEPS, problemWords } from "@/lib/form-tools";
 import { inOrder } from "@/lib/in-order";
-import { pageOf, type ListReport } from "@/lib/page-context";
+import { PAGES, pageOf, routeAt, toolsOf, type ListReport } from "@/lib/page-context";
+import { PAGE_TOOLS, entryAddress, filterAnswer, filterList, filtered, formOfAddress, pageAddress, staleCall, type Offer } from "@/lib/page-tools";
+import type { FormTool } from "@/lib/form-tools";
 import { PageToldContext, type Telling } from "@/lib/page-told";
 import { useHas } from "@/lib/server";
 import { toThread, type StoredMessage } from "@/lib/stored-thread";
@@ -39,9 +41,14 @@ function keep(now: Kept): void {
 
 const GONE = "That conversation no longer exists. Ask again to begin a new one.";
 
+/** How long a page the Writer opened is given to draw what it shows (its lists answered, its form open). */
+const SETTLE_MS = 4000;
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
 export function WriterProvider({ children }: { children: ReactNode }) {
   const has = useHas()("studio");
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
   const atStudio = !panelOn(pathname);
   const [first] = useState(kept);
   const [open, setOpenState] = useState(first.open);
@@ -79,6 +86,10 @@ export function WriterProvider({ children }: { children: ReactNode }) {
   );
   const where = useRef(pathname);
   where.current = pathname;
+  const query = useRef(search);
+  query.current = search;
+  // the Writer opened another page: the form that goes with the old one does not stop the turn
+  const moving = useRef(false);
   const line = useRef(inOrder());
   // the turn being answered holds a form's tools: it cannot go on once that form has gone
   const onForm = useRef(false);
@@ -97,6 +108,85 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     keep({ open: opened.current, ...(id ? { conversation: id } : {}) });
   }, []);
 
+  /**
+   * Whether the page that is open takes a form: a form is told and lent only where its page declares its tools, and,
+   * on an entry's page, only when it is that entry's form (a ticket's page still drawing the ticket before it lends
+   * nothing: #481 review).
+   */
+  const heldHere = (held: WriterForm): boolean => {
+    const may = toolsOf(routeAt(where.current)?.route ?? "");
+    return held.tools.every((tool) => may.includes(tool.name)) && formOfAddress(where.current, held.form().entry);
+  };
+  /** The tools a request offers: a suggestion's own; else the open form's and the page's own moves, as the page allows them. */
+  const offeredNow = (own: OwnTurn | undefined, held: WriterForm | undefined): readonly FormTool[] => {
+    if (own) return own.tools;
+    const may = toolsOf(routeAt(where.current)?.route ?? "");
+    const form = held && heldHere(held) ? held.tools : [];
+    return [...form, ...Object.values(PAGE_TOOLS).filter((tool) => may.includes(tool.name) && !form.some((f) => f.name === tool.name))];
+  };
+
+  // The page and the form each page tool call was offered on (#481 review): the route, the address, and the form's kind
+  // and entry, as the request that offered it was sent. A call is run only where it was offered; one that finds the
+  // person on another page, or the form on another entry, is refused in a sentence and does nothing.
+  const offer = useRef<Offer | undefined>(undefined);
+  /** Why a call offered on `offer` cannot run here and now, in one sentence; undefined when it can. */
+  const stale = (formTool: boolean): string | undefined => staleCall(offer.current, where.current, attached.current?.().form(), formTool);
+
+  /** Waits until the page at `path` has drawn what it shows: its form lent where it has one, its lists answered. */
+  const settle = useCallback(async (path: string) => {
+    const route = routeAt(path)?.route;
+    const declared = route ? PAGES[route] : undefined;
+    const started = Date.now();
+    await pause(50);
+    while (Date.now() - started < SETTLE_MS) {
+      const here = where.current === path;
+      const formed = !declared?.shows.includes("form") || !declared.tools?.length || Boolean(attached.current);
+      const listed = !declared?.shows.includes("list") || facts.current.size > 0;
+      if (here && formed && listed) break;
+      await pause(50);
+    }
+    // one more beat: what the page reports is told by effects after it draws
+    await pause(100);
+  }, []);
+
+  /** Runs one of the page's own tools (lib/page-tools.ts): a move or a filter. A refusal is thrown, in one sentence. */
+  const runPageTool = useCallback(
+    async (name: string, args: unknown): Promise<string> => {
+      if (name === "set_filter") {
+        const lists = [...facts.current.values()];
+        const asked = filterList(args, lists);
+        if (!asked.ok) throw new Error(asked.refused);
+        void navigate({ pathname: where.current, search: filtered(query.current, asked.list.name, asked.text) }, { replace: true });
+        const started = Date.now();
+        let now = asked.list;
+        while (Date.now() - started < SETTLE_MS) {
+          await pause(100);
+          const found = [...facts.current.values()].find((l) => l.name === asked.list.name);
+          if (found && found.typed === asked.text && JSON.stringify(found) !== JSON.stringify(asked.list)) {
+            now = found;
+            break;
+          }
+          if (found) now = found;
+        }
+        return filterAnswer(now, asked.text, Boolean(PAGES[routeAt(where.current)?.route ?? ""]?.secrets));
+      }
+      const move = name === "open_page" ? pageAddress(args) : name === "open_entry" ? entryAddress(args) : { ok: false as const, refused: `${name} is not a tool of this page.` };
+      if (!move.ok) throw new Error(move.refused);
+      const path = move.to.split("?")[0] ?? move.to;
+      moving.current = true;
+      try {
+        void navigate(move.to);
+        await settle(path);
+      } finally {
+        moving.current = false;
+      }
+      // what the page shows now, and its form, go with the next request: the Studio tells them, as untrusted data
+      return `Opened ${move.to}.`;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [navigate, settle],
+  );
+
   /** The ask the request about to be sent belongs to, with the form as it is now. A new ask tells the form so. */
   const turn = useRef<() => { own: OwnTurn | undefined; held: WriterForm | undefined }>(() => ({ own: undefined, held: undefined }));
   const body = useCallback(async () => {
@@ -108,9 +198,11 @@ export function WriterProvider({ children }: { children: ReactNode }) {
     }
     onForm.current = Boolean(held);
     if (!talking.current) talk((await studio.create("New conversation")).id);
-    const shown = held?.form();
-    const page = pageOf(where.current, [...facts.current.values()], shown, (own?.tools ?? held?.tools ?? []).map((tool) => tool.name));
-    return turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: held && shown ? { job: held.job, shown } : undefined, own, ...(page ? { page } : {}) });
+    const lent = own ? undefined : held && heldHere(held) ? held : undefined;
+    const shown = lent?.form();
+    offer.current = { path: where.current, ...(lent && shown ? { form: { kind: shown.kind, ...(shown.entry !== undefined ? { entry: shown.entry } : {}) } } : {}) };
+    const page = pageOf(where.current, [...facts.current.values()], shown, offeredNow(own, held).map((tool) => tool.name));
+    return turnOf({ conversation: talking.current ?? "", choice: chosen.current, form: lent && shown ? { job: lent.job, shown } : undefined, own, ...(page ? { page } : {}) });
   }, [talk]);
   const runtime = useDataStreamRuntime({
     api: "/studio/chat",
@@ -140,7 +232,7 @@ export function WriterProvider({ children }: { children: ReactNode }) {
           const { own, held } = turn.current();
           return {
             tools: Object.fromEntries(
-              (own?.tools ?? held?.tools ?? []).map((tool) => [
+              offeredNow(own, held).map((tool) => [
                 tool.name,
                 {
                   type: "frontend" as const,
@@ -150,8 +242,14 @@ export function WriterProvider({ children }: { children: ReactNode }) {
                   // one after another, so that each answer reads the form back with what the calls before it set (#501)
                   execute: (args: unknown) =>
                     line.current(() => {
+                      const page = !own && tool.name in PAGE_TOOLS && !attached.current?.().tools.some((t) => t.name === tool.name);
+                      // bound to the page and the entry that offered it: a stale call does nothing
+                      const why = own ? undefined : stale(!page);
+                      if (why) throw new Error(why);
+                      if (page) return runPageTool(tool.name, args);
                       const now = attached.current?.();
-                      if (!now) throw new Error("The form is no longer open: nothing was set.");
+                      if (!now || !heldHere(now)) throw new Error("The form is no longer open: nothing was set.");
+                      if (!now.tools.some((t) => t.name === tool.name)) throw new Error(`${tool.name} is not a tool of the form open now: nothing was set.`);
                       return now.run(tool.name, args);
                     }),
                 },
@@ -160,7 +258,8 @@ export function WriterProvider({ children }: { children: ReactNode }) {
           };
         },
       }),
-    [runtime],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [runtime, runPageTool],
   );
 
   const running = useSyncExternalStore(
@@ -296,8 +395,8 @@ export function WriterProvider({ children }: { children: ReactNode }) {
           if (attached.current !== get) return;
           attached.current = undefined;
           setForm(undefined);
-          // a turn that holds this form's tools has nothing left to set
-          if (onForm.current && runtime.thread.getState().isRunning) runtime.thread.cancelRun();
+          // a turn that holds this form's tools has nothing left to set, unless the Writer itself opened another page
+          if (onForm.current && !moving.current && runtime.thread.getState().isRunning) runtime.thread.cancelRun();
           onForm.current = false;
         },
       };

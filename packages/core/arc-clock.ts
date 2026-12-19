@@ -10,7 +10,7 @@
  */
 import { phasesOf, queuePayouts, tickArcs, type ArcMove, type ArcPhase } from "./arc.js";
 import { patternOf, patternText } from "./pattern.js";
-import type { ResourceFacts } from "./arc.js";
+import type { GameFacts } from "./arc.js";
 import { arcBudgetLine, arcCost, fmt } from "./budget.js";
 import { dateWords, type Facts, type RunFact } from "./conditions.js";
 import { inForce, whenOf, windows } from "./when.js";
@@ -22,6 +22,8 @@ import { parseOff, switchedOff, ZONES_OFF_KEY } from "./zones.js";
 
 /** The setting that switches the schedule off ("off"); absent or anything else: on. */
 export const SCHEDULE_ON_KEY = "arcSchedule";
+/** The setting that shows the game's countdown bar in a phase's last hour ("on"); absent or anything else: off (#396). */
+export const PHASE_BAR_KEY = "arcPhaseBar";
 /** The setting of how many arcs the schedule runs at once. */
 export const ARCS_AT_ONCE_KEY = "arcsAtOnce";
 /** Set by Stop everything: while it is there the schedule starts, expires and misses nothing. */
@@ -52,6 +54,8 @@ export function sinceOf(raw: string | undefined): Record<string, number> {
 /** The schedule's settings as they stand. */
 export interface ScheduleSettings {
   on: boolean;
+  /** The countdown bar of a phase's last hour is shown to the characters of its ledger who are online (#396). Off unless a person switched it on. */
+  bar: boolean;
   atOnce: number;
   /** Who switched it, when: undefined while it was never switched. */
   onBy?: string;
@@ -74,6 +78,7 @@ export function scheduleSettings(saved: Readonly<Record<string, StoredSetting>>)
   }
   return {
     on: on?.value !== "off",
+    bar: saved[PHASE_BAR_KEY]?.value === "on",
     atOnce: Number.isInteger(many) && many >= 1 && many <= ARCS_AT_ONCE_MAX ? many : ARCS_AT_ONCE_DEFAULT,
     ...(on ? { onBy: on.by, onSince: on.updated } : {}),
     ...(held ? { held: { why: why || "Stop everything", by: held.by, since: held.updated } } : {}),
@@ -169,7 +174,7 @@ export interface ClockDeps {
   /** An arc was started by its schedule: place its world changes. */
   started?: (arc: string) => void;
   /** The resource report's newest reading, for a phase that ends on a fact of the game (#172). */
-  facts?: ResourceFacts;
+  facts?: GameFacts;
   /**
    * How many characters are online now; undefined when it cannot be said. Asked at most once a
    * minute, and only when an armed arc in its window needs players, or a running arc has a hold rule.

@@ -10,7 +10,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
@@ -210,7 +210,7 @@ class ChatRequest(BaseModel):
     )
     tools: dict[str, OfferedTool] = Field(
         default_factory=dict[str, OfferedTool],
-        description="The tools the page runs itself. Only the form tools are taken, and only with a form (#433).",
+        description="The tools the page runs itself: only those its page declares are taken (#433, #481).",
     )
     form: FormState | None = Field(default=None, description="The form this turn comes from, as it is now.")
     page: PageState | None = Field(
@@ -1213,13 +1213,24 @@ async def form_turns(app: FastAPI) -> AsyncGenerator[None]:
             await turn.stop()
 
 
-def go_on(turn: FormTurn | None, messages: Sequence[ChatMessage]) -> DataStreamResponse:
-    """The page ran a form tool and posts the conversation again: the turn that waits for it goes on."""
+def go_on(turn: FormTurn | None, body: ChatRequest, tools: Mapping[str, OfferedTool]) -> DataStreamResponse:
+    """The page ran a page tool and posts the conversation again: the turn that waits for it goes on.
+
+    The request says the page as it is now: after a move it is another page, and the turn holds that page's tools
+    from here on; the Writer is told what the page is, by the service, after the tool's answer (#481, step 4).
+    """
     if turn is None:
         raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_GONE)
     if turn.serving:
         raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_BUSY)
-    taken = [turn.answer(call_id, answer) for message in messages for call_id, answer in message.answers().items()]
+    answers = {call_id: answer for message in body.messages for call_id, answer in message.answers().items()}
+    if not any(call_id in turn.calls for call_id in answers):
+        raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_GONE)
+    note = turn.moved(body.page, tools, body.form)
+    taken = [
+        turn.answer(call_id, PageAnswer(answer.text + note, answer.is_error) if note else answer)
+        for call_id, answer in answers.items()
+    ]
     if not any(taken):
         raise HTTPException(status.HTTP_409_CONFLICT, FORM_TURN_GONE)
 
@@ -1272,13 +1283,13 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         if conversation is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "no such conversation")
         try:
-            page_tools = offered(body.tools, body.form)
+            page_tools = offered(body.tools, body.page)
         except FormToolRefused as error:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
         parked: dict[str, FormTurn] = request.app.state.form_turns
         waiting = parked.get(conversation.id)
         if body.messages and body.messages[-1].role == "tool":
-            return go_on(waiting, body.messages)
+            return go_on(waiting, body, page_tools)
         if waiting is not None:
             # The person asked again while a turn waited for the page: that turn ends here, and is stored.
             await waiting.stop()
@@ -1312,8 +1323,8 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             else None
         )
 
-        if page_tools and body.form is not None:
-            turn = FormTurn(page_tools, body.form, settings.form_wait_s)
+        if page_tools:
+            turn = FormTurn(page_tools, body.form, settings.form_wait_s, body.page)
             parked[conversation.id] = turn
             turn.task = asyncio.create_task(
                 form_turn(turn, parked, runner, db, conversation.id, history, prompt, choice, live, body.page)

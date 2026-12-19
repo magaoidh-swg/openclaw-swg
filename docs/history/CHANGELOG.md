@@ -11,6 +11,30 @@ a release gives that heading its version and starts an empty one.
   roll limit and waits for stacking to settle. It records every drop and its units, including
   drops that share an object ID or that the game could no longer find. Undo skips any drop
   whose units cannot be removed safely.
+- **The countdown bar of a phase's last hour, shown by the service** (#396). With the new setting
+  "The countdown bar in a phase's last hour" (Settings, off by default), the characters of a running
+  phase's ledger who are online see the game's countdown bar in the last hour of a phase that ends by
+  its days. It is shown once, again at a login in that hour with the time already gone, closed at the
+  next minute when the phase ends sooner (its count, its fact, an advance, a cancel, a pause), and
+  closed at a graceful stop. Each show goes through the Game master's view of the roles as a turn the
+  clock started: with `narrate` switched off for the Game master nothing is shown, and the log says so
+  once. The whole ledger is read (one row a character, however many lines); a close the game did not
+  confirm is tried again each minute until the bar reaches zero; a character not online any more is
+  forgotten, so a missed logout does not hide the bar at the next login; a show refused for good is not
+  tried again in that hour, a passing failure three times; at most 40 shows a minute, one minute at a
+  time. Who has a bar is kept in the store's key-value table (`phasebar:shown`), so a start after a
+  crash closes the bars whose phase ended meanwhile, by their page. One read of who is online a minute
+  while a window or a bar is open. No store migration.
+- **Who holds a war region, as a fact of the game** (#499). A phase's `until` and a theme's take
+  `{kind: "war", region, side, share?}`: a phase ends (or the last phase branches with its `onFact`
+  outcome) when a side holds a region, by more than half or by at least `share` percent; a theme is out of force
+  while it is true. The service reads the score with `world action=gcw_status`, one read a region in
+  five minutes, cached and never per player; what cannot be read is not known and moves nothing. The
+  arc form and a theme's time pick the region from the game's table, say what is wrong on the field
+  (the region, the side, a share from 51 to 100, kept as typed) and hold Save; the service refuses a
+  region the table does not list on save and on approval, for a theme as for an arc. Past 24 wanted
+  regions, every one is read in turn. The Arcs page, `arc action=list` and the situation say who holds
+  it now. No store migration.
 - **Chronicle relics** (#393). Retrieve gives instructions for using a find task. The driver
   validates performance types and can write Perform tasks when the game's bridge advertises
   `chroniclePerform=1`. The driver identifies Perform and Retrieve by the relic collection.

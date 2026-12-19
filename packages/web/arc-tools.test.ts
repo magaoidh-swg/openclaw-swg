@@ -294,7 +294,7 @@ describe("set_arc_plan", () => {
   it("refuses an outcome the arc does not have, and one on a rule the last phase does not have", () => {
     expect(why(start, "set_arc_plan", { outcomes, onTime: "lost" })).toEqual(["onTime: lost is not one of the arc's outcomes (held, fell)."]);
     expect(why(start, "set_arc_plan", { onTime: "held" })).toEqual(["onTime: held is not one of the arc's outcomes: it names none yet. Give outcomes in the same call."]);
-    expect(why(start, "set_arc_plan", { outcomes, onFact: "held" })).toEqual(["Phase 2: it cannot end on its resource rule: it has none."]);
+    expect(why(start, "set_arc_plan", { outcomes, onFact: "held" })).toEqual(["Phase 2: it cannot end on its fact of the game: it has none."]);
     expect(why(arc(), "set_arc_plan", { outcomes, onTime: "held" })).toEqual(["The arc has no phase yet: what its last phase gives is set once it has one."]);
     expect(why(start, "set_arc_plan", { outcomes: [outcomes[0]] })).toEqual([`How it can end: ${CONTENT_FORM.limits.outcomesMin} to ${CONTENT_FORM.limits.outcomesMax} outcomes, or none.`]);
     expect(why(start, "set_arc_plan", { outcomes: [outcomes[0], { id: "held", label: "Held again" }] })).toEqual(["Outcome 2: the same as another outcome."]);

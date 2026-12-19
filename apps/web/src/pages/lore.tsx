@@ -692,18 +692,19 @@ function Editor({ initial, id, own, onSaved }: { initial: LoreDraft; id?: string
   const dated = draft.kind === "event";
   const example = KINDS[draft.kind].example;
   // what is wrong as it stands, said on each field while the person types; the service still decides on save
-  const problems = formProblems(draft);
+  // what the Writer may choose from on this server, when the game listed it: its planets, and for an arc or a theme its war regions and resource classes
+  const { planets } = usePlanets();
+  const isArc = draft.kind === "arc";
+  const { regions, classes } = useArcLists(isArc || draft.kind === "theme");
+  const regionNames = useMemo(() => regions.map((r) => r.name), [regions]);
+  const problems = formProblems(draft, { regions: regionNames });
   // one list under the save button: the form's own fields by their labels, then an arc's fields with the reason (lib/arc-form.ts)
   const arcNeeded = useArcNeeded(draft);
   // who it is for (#496): levels that cross, or sides and levels on an event that is for everyone, are refused on save
   const whoNeeded = takesWho(draft.kind) ? [...(levelsProblem(draft.where.levels) ? ["Which levels: the lowest is above the highest"] : []), ...(forEveryone(draft.kind, draft.data) && (draft.where.sides?.length || draft.where.levels?.min !== undefined || draft.where.levels?.max !== undefined) ? ["Who and where: this event is for everyone"] : [])] : [];
   const needed = [...stillNeeded(draft.kind === "arc" ? problems.filter((p) => p.field !== "ends") : problems), ...arcNeeded, ...whoNeeded];
   const wrong = (field: string) => problemOf(problems, field)?.empty === false;
-  // what the Writer may choose from on this server, when the game listed it: its planets, and for an arc its war regions and resource classes
-  const { planets } = usePlanets();
-  const isArc = draft.kind === "arc";
-  const { regions, classes } = useArcLists(isArc);
-  const lists = useMemo(() => ({ planets: planets?.map((p) => p.planet), regions: regions.map((r) => r.name), regionLabels: Object.fromEntries(regions.map((r) => [r.name, r.label])), classes: classes.map((c) => c.name) }), [planets, regions, classes]);
+  const lists = useMemo(() => ({ planets: planets?.map((p) => p.planet), regions: regionNames, regionLabels: Object.fromEntries(regions.map((r) => [r.name, r.label])), classes: classes.map((c) => c.name) }), [planets, regions, regionNames, classes]);
   // an arc's form has the tools for its rows beside set_fields (lib/arc-tools.ts)
   // and a story's form has set_story, cut from what the driver says a story's data holds
   const storyData = useStoryData(draft.kind === "story");
@@ -1149,7 +1150,8 @@ function RehearseStory({ content }: { content: Content }) {
 
 export function LoreItemPage() {
   const { id = "" } = useParams();
-  const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[]; outline?: string }>(`content/${id}`), [id]);
+  // keyed: another entry's form is never drawn from the one before (#481 review)
+  const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[]; outline?: string }>(`content/${id}`), [id], { keyed: true });
   async function move(to: ContentState) {
     try {
       await api.setContentState(id, to);
@@ -1237,7 +1239,7 @@ export function LoreItemPage() {
               </Card>
             </Section>
           ) : (
-          <Editor key={c.version} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [], ...(c.scope?.sides ? { sides: c.scope.sides } : {}), ...(c.scope?.levels ? { levels: c.scope.levels } : {}) } }} onSaved={() => detail.reload()} />
+          <Editor key={`${c.id}:${c.version}`} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [], ...(c.scope?.sides ? { sides: c.scope.sides } : {}), ...(c.scope?.levels ? { levels: c.scope.levels } : {}) } }} onSaved={() => detail.reload()} />
           )}
           <Section title="History">
             <Card>

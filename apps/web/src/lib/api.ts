@@ -853,6 +853,8 @@ export type RoadmapPlace = "scheduled" | "waiting" | "started" | "missed";
 /** The schedule's settings, and how many arcs it holds. */
 export interface ScheduleView {
   on: boolean;
+  /** The countdown bar of a phase's last hour is shown to the characters of its ledger who are online (#396). */
+  bar: boolean;
   atOnce: number;
   onBy?: string;
   onSince?: string;
@@ -1354,7 +1356,7 @@ export const api = {
   correctOutcome: (arc: string, outcome: string) => post<ArcRun>(`/api/arcs/${arc}/outcome`, { outcome }),
   /** The schedule's settings: whether arcs start and end by their schedules, how many at once, and whether Stop everything holds it. */
   schedule: () => request<ScheduleView>("/api/schedule"),
-  saveSchedule: (change: { on?: boolean; atOnce?: number; themesAtOnce?: number }) => post<ScheduleView>("/api/schedule", change),
+  saveSchedule: (change: { on?: boolean; atOnce?: number; themesAtOnce?: number; bar?: boolean }) => post<ScheduleView>("/api/schedule", change),
   /** Feedback, newest first: open unless a state (or all) is asked; one subject's when it is named. */
   feedback: (f: { state?: string; kind?: string; subject?: string; limit?: string } = {}) =>
     request<Feedback[]>(`/api/feedback?${new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => typeof e[1] === "string")).toString()}`),

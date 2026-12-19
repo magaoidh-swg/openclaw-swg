@@ -2,194 +2,427 @@
   "/": {
     "name": "Home",
     "group": "Home",
-    "about": "What happens now on this server, what waits for you, and any warning."
+    "about": "What happens now on this server, what waits for you, and any warning.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/setup": {
     "name": "Setup",
     "group": "Setup",
-    "about": "The first-run setup: five steps from a new installation to an agent that answers a player in game, each with what is true on this server now."
+    "about": "The first-run setup: five steps from a new installation to an agent that answers a player in game, each with what is true on this server now.",
+    "tools": [
+      "open_entry",
+      "open_page"
+    ]
   },
   "/approvals": {
     "name": "Approvals",
     "group": "Home",
-    "about": "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does."
+    "about": "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/tickets": {
     "name": "Tickets",
     "group": "Home",
-    "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done."
+    "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/tickets/:id": {
     "name": "Tickets",
     "group": "Home",
     "about": "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done.",
-    "entry": "ticket"
+    "entry": "ticket",
+    "tools": [
+      "fill_form",
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ],
+    "forms": {
+      "ticket": "The answer to this ticket: a note added to it, or how it is closed (closed as, and a summary of what was wrong, checked and done). You write the note and the summary into the form; how it ended is shown to the person as a proposal. Nothing is added or closed by you: the person presses Add note or Close"
+    }
   },
   "/arcs": {
     "name": "Arcs",
     "group": "In the game",
-    "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself."
+    "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/arcs/:id": {
     "name": "Arcs",
     "group": "In the game",
     "about": "What is true of the world for many players at once, in phases: each phase places things for everyone and agents write each character's part inside it. No quest goes into a journal by itself.",
-    "entry": "arc"
+    "entry": "arc",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/stories": {
     "name": "Stories",
     "group": "In the game",
-    "about": "Stories being played, one character each: the plan for that character and what has happened so far."
+    "about": "Stories being played, one character each: the plan for that character and what has happened so far.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/stories/:id": {
     "name": "Stories",
     "group": "In the game",
     "about": "Stories being played, one character each: the plan for that character and what has happened so far.",
-    "entry": "story"
+    "entry": "story",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/world": {
     "name": "World",
     "group": "In the game",
-    "about": "What the game master has put into the world for everyone: characters, objects, pushes on the war. And which zones of the game are up, with what waits for each."
+    "about": "What the game master has put into the world for everyone: characters, objects, pushes on the war. And which zones of the game are up, with what waits for each.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/news": {
     "name": "News",
     "group": "In the game",
-    "about": "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one."
+    "about": "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_fields",
+      "set_filter"
+    ]
   },
   "/resources": {
     "name": "Resources",
     "group": "In the game",
-    "about": "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named."
+    "about": "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/characters": {
     "name": "Characters",
     "group": "In the game",
-    "about": "The players' characters the game master has dealt with, and the notes its agents keep about each."
+    "about": "The players' characters the game master has dealt with, and the notes its agents keep about each.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/characters/:name": {
     "name": "Characters",
     "group": "In the game",
     "about": "The players' characters the game master has dealt with, and the notes its agents keep about each.",
-    "entry": "character"
+    "entry": "character",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/author": {
     "name": "Studio",
     "group": "Write",
-    "about": "Tell the Writer what you want written. It saves drafts for you to approve."
+    "about": "Tell the Writer what you want written. It saves drafts for you to approve.",
+    "tools": []
   },
   "/author/:conversation": {
     "name": "Studio",
     "group": "Write",
-    "about": "Tell the Writer what you want written. It saves drafts for you to approve."
+    "about": "Tell the Writer what you want written. It saves drafts for you to approve.",
+    "tools": []
   },
   "/lore": {
     "name": "Lore",
     "group": "Write",
-    "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems."
+    "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/lore/new": {
     "name": "Lore",
     "group": "Write",
     "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
     "entry": "lore entry",
-    "fresh": true
+    "fresh": true,
+    "tools": [
+      "add_phase",
+      "add_world_change",
+      "change_phase",
+      "change_world_change",
+      "open_entry",
+      "open_page",
+      "remove_phase",
+      "remove_world_change",
+      "set_arc_plan",
+      "set_fields",
+      "set_rewards",
+      "set_story",
+      "suggest_field"
+    ]
   },
   "/lore/:id": {
     "name": "Lore",
     "group": "Write",
     "about": "Lore entries for this server: its setting, characters, places, events, stories and arcs. They power quests and events through the game's own systems.",
-    "entry": "lore entry"
+    "entry": "lore entry",
+    "tools": [
+      "add_phase",
+      "add_world_change",
+      "change_phase",
+      "change_world_change",
+      "open_entry",
+      "open_page",
+      "remove_phase",
+      "remove_world_change",
+      "set_arc_plan",
+      "set_fields",
+      "set_filter",
+      "set_rewards",
+      "set_story",
+      "suggest_field"
+    ]
   },
   "/roadmap": {
     "name": "Roadmap",
     "group": "Write",
-    "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year."
+    "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
+  },
+  "/roadmap/:id": {
+    "name": "Roadmap",
+    "group": "Write",
+    "about": "The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Put a chain on it, change the dates, archive the year.",
+    "entry": "arc",
+    "tools": [
+      "fill_form",
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ],
+    "forms": {
+      "arc_dates": "The dates of one arc on the roadmap: not before, start by and end by. Every date you give is shown to the person as a proposal beside the saved one: nothing changes in the form until they press Use, and nothing is saved by you: the person presses Save"
+    }
   },
   "/agents": {
     "name": "In-game agents",
     "group": "Team",
-    "about": "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons."
+    "about": "The agents players reach in game by a tell (/tell gm, /tell support), a tab each: switch one on or off, its names in game, what it may do, its limits, its model, its prompts and lessons.",
+    "tools": [
+      "fill_form",
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ],
+    "forms": {
+      "name": "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save"
+    }
   },
   "/agents/external": {
     "name": "External agents",
     "group": "Team",
-    "about": "The agents that work outside the game, a tab each: the Writer in the Studio. Coding agents and test runners connect with a key on Connect a coding agent."
+    "about": "The agents that work outside the game, a tab each: the Writer in the Studio. Coding agents and test runners connect with a key on Connect a coding agent.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/rules": {
     "name": "Rules",
     "group": "Team",
-    "about": "What this server allows, for everyone: a profile by the kind of server (Official, Personal, Testing or Custom), each switch, and the test list."
+    "about": "What this server allows, for everyone: a profile by the kind of server (Official, Personal, Testing or Custom), each switch, and the test list.",
+    "tools": [
+      "fill_form",
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ],
+    "forms": {
+      "rules": "The server's Rules: what the Game master may do because a player asked, by switch. A switch you would turn on loosens the server: it is shown to the person as a proposal, and nothing changes until they press Use, which asks for the password again where the page asks for it"
+    }
   },
   "/activity": {
     "name": "Activity",
     "group": "Records",
-    "about": "Every tool call, by an agent, a program with a key or a person here, with what was asked and what came back."
+    "about": "Every tool call, by an agent, a program with a key or a person here, with what was asked and what came back.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/tells": {
     "name": "Tells",
     "group": "Records",
-    "about": "Every tell a player sent to one of this server's names: who sent it, which name it went to, or why it was refused."
+    "about": "Every tell a player sent to one of this server's names: who sent it, which name it went to, or why it was refused.",
+    "tools": [
+      "fill_form",
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ],
+    "forms": {
+      "name": "A name a player tells an agent by (/tell <name>): the name, who may use it, whether it is on, its greeting and its limits. You write the greeting into the form; every other value you give is shown to the person as a proposal beside the saved one (but a narrower \"who may use it\", or switching the name off), and nothing is saved by you: the person presses Save"
+    }
   },
   "/turns": {
     "name": "Turns",
     "group": "Records",
-    "about": "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs."
+    "about": "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/changes": {
     "name": "Changes",
     "group": "Records",
-    "about": "What the game master changed in the game, with undo where there is one."
+    "about": "What the game master changed in the game, with undo where there is one.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/given": {
     "name": "Given",
     "group": "Records",
-    "about": "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each."
+    "about": "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/feedback": {
     "name": "Feedback",
     "group": "Records",
-    "about": "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Studio's replies, each with a copy of what it was about. Where this server has the Studio, Review feedback turns it into lessons and prompt versions for you to approve."
+    "about": "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Studio's replies, each with a copy of what it was about. Where this server has the Studio, Review feedback turns it into lessons and prompt versions for you to approve.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/usage": {
     "name": "Model use",
     "group": "Records",
-    "about": "What this application's own model calls used in the last 7 or 30 days: by job, by agent and by model, with tokens, failures and an estimated cost."
+    "about": "What this application's own model calls used in the last 7 or 30 days: by job, by agent and by model, with tokens, failures and an estimated cost.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/events": {
     "name": "Game log",
     "group": "Records",
-    "about": "What the game server reported: logins, finished quests, what a scene's characters heard."
+    "about": "What the game server reported: logins, finished quests, what a scene's characters heard.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/audit": {
     "name": "Audit",
     "group": "Records",
-    "about": "For the owner alone: what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record."
+    "about": "For the owner alone: what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/settings": {
     "name": "Settings",
     "group": "Setup",
-    "about": "Which AI model does which job, the keys for them, the switches this server has, and the first-run setup."
+    "about": "Which AI model does which job, the keys for them, the switches this server has, and the first-run setup.",
+    "tools": [
+      "fill_form",
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ],
+    "forms": {
+      "arc_schedule": "How the arcs on the roadmap are run on this server: whether arcs start and end by their schedules (saved as it is switched, so you only propose it), and how many arcs the schedule runs at once (proposed, unless fewer than are saved). Nothing is saved by you: the person presses Save"
+    }
   },
   "/connect": {
     "name": "Connect a coding agent",
     "group": "Setup",
-    "about": "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything. Every tool is listed under it."
+    "about": "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything. Every tool is listed under it.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/words": {
     "name": "Glossary",
     "group": "Setup",
-    "about": "This application's words, each explained with an example."
+    "about": "This application's words, each explained with an example.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/tools": {
     "name": "Tools",
     "group": "Setup",
-    "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call."
+    "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call.",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   },
   "/tools/:name": {
     "name": "Tools",
     "group": "Setup",
     "about": "Everything an agent can do on this server, and who may use each tool. A tool can be run here: it is checked and recorded exactly as an agent's call.",
-    "entry": "tool"
+    "entry": "tool",
+    "tools": [
+      "open_entry",
+      "open_page",
+      "set_filter"
+    ]
   }
 }

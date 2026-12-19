@@ -21,6 +21,8 @@ import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameLimitLines, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
 import { nameAnchor, teamTitle } from "@/lib/team";
+import { PageFormLines, usePageForm } from "@/components/page-form";
+import { nameForm } from "@/lib/plain-forms";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
 type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Limits; level: string; events: string[]; starts: string };
@@ -40,6 +42,8 @@ const formOf = (n: TellName, modes: NameList["modes"]): Form => ({
   // a limit the service did not send (an older service) stays empty: the default
   limits: Object.fromEntries(LIMIT_WORDS.map((l) => [l.key, n.limits[l.key] === undefined ? "" : String(n.limits[l.key])])) as Limits,
 });
+/** A name's form as the Writer reads it (lib/page-form.ts): every value as text. */
+const plainValues = (f: Form): Record<string, string> => ({ name: f.name, access: f.access, characters: f.characters, on: f.on ? "on" : "off", greeting: f.greeting, ...f.limits });
 /** The limits a person typed, as numbers; an empty box keeps the default. */
 const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
 
@@ -50,10 +54,29 @@ const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(
  */
 export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel }: { list: NameList; old?: TellName; agent?: string; suggest?: string; answer?: { provider: string; model: string; priced?: boolean }; onSaved: () => void; onCancel?: () => void }) {
   const [form, setForm] = useState<Form>(old ? { ...formOf(old, list.modes), ...(agent ? { mode: agent } : {}) } : { ...EMPTY, mode: agent ?? "", name: suggest ?? (list.names.length ? "" : list.chatName) });
+  // what the service holds: the name as saved, or nothing yet for a new one (what the form starts from)
+  const [saved] = useState<Form>(form);
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
   const problem = nameProblem(form, list.modes, list.rules);
   const id = old ? `name-${old.name}` : "name-new";
+  // the Writer writes the greeting; everything else it proposes beside what is saved (lib/plain-forms.ts, #481)
+  const plain = nameForm(old?.name);
+  const writer = usePageForm(
+    plain,
+    plainValues(form),
+    (next) =>
+      setForm((f) => ({
+        ...f,
+        name: old ? f.name : (next.name ?? f.name),
+        access: next.access ?? f.access,
+        characters: next.characters ?? f.characters,
+        on: next.on === undefined ? f.on : next.on === "on",
+        greeting: next.greeting ?? f.greeting,
+        limits: Object.fromEntries(LIMIT_WORDS.map((l) => [l.key, next[l.key] ?? f.limits[l.key]])) as Limits,
+      })),
+    { saved: plainValues(saved) },
+  );
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -182,6 +205,7 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel 
           ))}
         </div>
       </div>
+      <PageFormLines form={plain} writer={writer} />
       {problem && (form.name || form.mode) ? (
         <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
           {problem}
@@ -301,6 +325,7 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
       {children}
       {!list.actions ? null : editing ? (
         <NameForm
+          key={name.name}
           list={list}
           old={name}
           {...(agent ? { agent } : {})}

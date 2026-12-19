@@ -1,6 +1,6 @@
 // The Arcs pages' rules about outcomes (apps/web/src/lib/arcs.ts).
 import { describe, expect, it } from "vitest";
-import { atRichest, byRuleWords, endedWords, factWords, outcomeId, PATTERN_SLOTS, patternFrom, placeWords, setRichest, untilFrom } from "../../apps/web/src/lib/arcs.ts";
+import { atRichest, byRuleWords, endedWords, factWords, outcomeId, PATTERN_SLOTS, patternFrom, placeWords, setRichest, untilFrom, warUntilFrom } from "../../apps/web/src/lib/arcs.ts";
 import { ARC_OUTCOME_ID, checkUntil } from "../core/arc.ts";
 import { checkPattern, PATTERN_SLOTS as CORE_SLOTS } from "../core/pattern.ts";
 
@@ -53,6 +53,12 @@ describe("an arc's outcome on its pages", () => {
 
 describe("a phase's until and an arc pattern on the Lore page (#172)", () => {
   it("a phase's until is made from its fields, and passes the service's check", () => {
+    // a war rule keeps the share as typed: one outside 51 to 100 is refused by the form (arc-form.test.ts), never moved into its range
+    expect(warUntilFrom(" ", "rebel", 60)).toBeUndefined();
+    expect(warUntilFrom(" gcw_region_tatooine_9 ", undefined, undefined)).toEqual({ kind: "war", region: "gcw_region_tatooine_9", side: "imperial" });
+    expect(warUntilFrom("gcw_region_tatooine_9", "rebel", 50)).toEqual({ kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 50 });
+    expect(warUntilFrom("gcw_region_tatooine_9", "rebel", 140)?.share).toBe(140);
+    expect(warUntilFrom("gcw_region_tatooine_9", "rebel", 60.5)?.share).toBe(60.5);
     expect(untilFrom("", "gone", undefined, "")).toBeUndefined();
     expect(untilFrom(" Oxaxis ", "gone", 5, "")).toEqual({ kind: "resource", type: "Oxaxis" });
     expect(untilFrom("Oxaxis", "days", undefined, "Tatooine")).toEqual({ kind: "resource", type: "Oxaxis", planet: "tatooine", days: 2 });

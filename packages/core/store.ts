@@ -974,6 +974,8 @@ export interface Store {
   addParticipation(p: Participation): Promise<void>;
   /** Newest first. */
   participation(filter: { arc?: string; phase?: number; player?: string; limit?: number }): Promise<Participation[]>;
+  /** Every character in one phase of an arc's ledger, once each, however many lines they have (the ledger page's grouping; no row cap). */
+  ledgerPlayers(arc: string, phase: number): Promise<string[]>;
   /** One page of an arc's ledger (issue #489): a row for each character in each phase, with its payout. */
   ledgerPage(scope: LedgerFilter, narrow: LedgerNarrow, ask: PageAsk): Promise<Paged<LedgerLine>>;
   /** The phases (counted from 1, as a person counts them) and the payouts' states, counted over the arc's ledger. */
@@ -3763,6 +3765,11 @@ function build(db: Db, kind: string, where: string): Store {
       args.push(Math.max(1, Math.min(2000, f.limit ?? 500)));
       const rows = await db.all<Participation>(`select ts, player, arc, phase, what, amount, text from participation${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args);
       return rows.map((r) => ({ ...r, phase: Number(r.phase), amount: Number(r.amount) }));
+    },
+
+    async ledgerPlayers(arc, phase) {
+      const rows = await db.all<{ player: string }>("select player from participation where arc = ? and phase = ? group by player order by player", [arc, phase]);
+      return rows.map((r) => r.player);
     },
 
     async ledgerPage(scope, narrow, ask) {

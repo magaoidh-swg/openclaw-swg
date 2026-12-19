@@ -2,7 +2,7 @@
 // The kind `resource` of packages/core/conditions.ts, a phase's `until`, the clock that ends a phase
 // on it, and the pattern's slots. The whole path, with the made-up game: drivers/swg-source/story.test.ts.
 import { describe, expect, it } from "vitest";
-import { checkOutcomes, checkPhases, outcomeByRule, phaseOver, standing, untilWhy, type ResourceFacts } from "./arc.ts";
+import { checkOutcomes, checkPhases, outcomeByRule, phaseOver, standing, untilWhy, type GameFacts } from "./arc.ts";
 import { check, sentence, type Facts } from "./conditions.ts";
 import { checkContent, ContentProblem } from "./content.ts";
 import { checkPattern, filledFrom, fillPattern, fits, patternOf, usesPlace } from "./pattern.ts";
@@ -10,7 +10,7 @@ import type { TypeView } from "./resources.ts";
 import type { ArcRun } from "./store.ts";
 
 const T0 = Date.parse("2026-12-16T12:00:00.000Z");
-const facts = (types: Record<string, { planets: string[]; daysLeft: number } | null>): ResourceFacts => ({
+const facts = (types: Record<string, { planets: string[]; daysLeft: number } | null>): GameFacts => ({
   resourceRead: "2026-12-16T12:00:00.000Z",
   resource: (t) => {
     const key = Object.keys(types).find((k) => k.toLowerCase() === t.toLowerCase());
@@ -61,7 +61,8 @@ describe("a phase's until", () => {
 
   it("is checked with the phase, and a bad one is refused", () => {
     expect(phases[1]?.until).toEqual({ kind: "resource", type: "Oxaxis", planet: "tatooine" });
-    expect(() => checkPhases({ phases: [{ title: "A", text: "B", until: { kind: "war" } }] })).toThrow(/phase 1 until kind: resource/);
+    expect(() => checkPhases({ phases: [{ title: "A", text: "B", until: { kind: "flood" } }] })).toThrow(/phase 1 until kind: resource \(.*\) or war/);
+    expect(() => checkPhases({ phases: [{ title: "A", text: "B", until: { kind: "war" } }] })).toThrow(/phase 1 until region/);
     expect(() => checkPhases({ phases: [{ title: "A", text: "B", until: { kind: "resource", type: "Ox axis" } }] })).toThrow(/phase 1 until type/);
     expect(() => checkPhases({ phases: [{ title: "A", text: "B", until: { kind: "resource", type: "Oxaxis", days: 40 } }] })).toThrow(/days: a whole number of days left, from 1 to 21/);
     expect(() => checkOutcomes({ outcomes: [{ id: "a", label: "A" }, { id: "b", label: "B" }] }, checkPhases({ phases: [{ title: "A", text: "B", onFact: "a" }] }))).toThrow(/onFact: the phase has no until/);

@@ -28,7 +28,7 @@
  *
  * Pure: no I/O.
  */
-import { ARC_OUTCOME_ID, ArcProblem, checkUntil, RESOURCE_PLANET, RESOURCE_TYPE, type ResourceCondition } from "./arc.js";
+import { ARC_OUTCOME_ID, ArcProblem, checkUntil, RESOURCE_PLANET, RESOURCE_TYPE, type UntilCondition } from "./arc.js";
 import { check, dateWords, followMatch, sentence, type Facts } from "./conditions.js";
 import type { Content } from "./store.js";
 import { yearsOn } from "./yearly.js";
@@ -96,8 +96,8 @@ export interface When {
   follows?: Follow[];
   /** A theme: in force for this many days after the arc it follows ended. An arc: it expires this many days after it started. */
   maxDays?: number;
-  /** A theme: out of force when this fact of the game is true. */
-  until?: ResourceCondition;
+  /** A theme: out of force when this fact of the game is true: a resource type, or who holds a war region (#499). */
+  until?: UntilCondition;
 }
 
 const obj = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
@@ -189,7 +189,7 @@ export function checkWhen(kind: TimedKind, data: unknown, starts: string | undef
     try {
       const until = checkUntil(r.until, "schedule.until");
       // a pattern's slots are for an arc a rule fills in: nothing fills a schedule's
-      if (!RESOURCE_TYPE.test(until.type) || (until.planet !== undefined && !RESOURCE_PLANET.test(until.planet))) throw new WhenProblem("schedule.until: a resource type's own name, such as Oxaxis: a slot is for a pattern");
+      if (until.kind === "resource" && (!RESOURCE_TYPE.test(until.type) || (until.planet !== undefined && !RESOURCE_PLANET.test(until.planet)))) throw new WhenProblem("schedule.until: a resource type's own name, such as Oxaxis: a slot is for a pattern");
       w.until = until;
     } catch (e) {
       if (e instanceof ArcProblem) throw new WhenProblem(e.message);
@@ -347,7 +347,7 @@ function themeForce(w: When, now: number, facts: WhenFacts): Force {
     else if (!facts.eventsInForce.has(w.during)) parts.push({ state: "out", why: `the event ${title(w.during)} is not in force`, by: "event" });
   }
   if (w.until) {
-    const verdict = check(w.until, { now, runs: new Map(), eventsInForce: new Set(), ...(facts.resource ? { resource: facts.resource } : {}) });
+    const verdict = check(w.until, { now, runs: new Map(), eventsInForce: new Set(), ...(facts.resource ? { resource: facts.resource } : {}), ...(facts.war ? { war: facts.war } : {}) });
     if (verdict.met === "unknown") parts.push({ state: "unknown", why: verdict.why });
     else if (verdict.met === true) parts.push({ state: "out", why: sentence(w.until), by: "fact" });
   }

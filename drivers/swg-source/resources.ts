@@ -31,7 +31,7 @@ import {
 } from "../../packages/core/resources.js";
 import { postResourceNews, resourceHeadlines } from "../../packages/core/resource-news.js";
 import type { ResourcePrice, Store } from "../../packages/core/store.js";
-import type { ResourceFacts } from "../../packages/core/arc.js";
+import type { GameFacts } from "../../packages/core/arc.js";
 import { Refusal } from "./parse.js";
 
 export const RESOURCE_ACTIONS = ["report", "type", "changes", "refresh"] as const;
@@ -248,7 +248,7 @@ export function createResources(d: ResourcesDeps) {
      * newest reading with its planets and days left. Undefined when there is no reading: unknown, so
      * nothing ends on it. Never throws.
      */
-    async facts(): Promise<ResourceFacts | undefined> {
+    async facts(): Promise<GameFacts | undefined> {
       try {
         if (d.unset()) return undefined;
         const r = await stored();

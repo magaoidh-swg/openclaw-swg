@@ -48,7 +48,7 @@ import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
-import { BOOK, DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
+import { BOOK, DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, serviceDecision, tokenVariable, WORDS_ROLES } from "./roles.js";
 import { onlyLooks } from "./changes.js";
 import { waitsFor } from "./held.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
@@ -182,6 +182,14 @@ async function main(): Promise<void> {
   });
   const { options, approvals, tickets, refreshStoryCaller, whenDecided } = withApprovals(plain, settings, undefined, context);
   game?.gm.onStoryStartApproval(approvals.park, refreshStoryCaller);
+  // A call the service makes by itself about one character (the countdown bar of a phase's last hour, #396) goes
+  // through the Game master's per-call decision as a call of a turn the clock started about them: not a player's request.
+  const gamemaster = roleNamed("gamemaster");
+  // The role's view's limits, so a tool a person switched off for the Game master is not used by the service either.
+  if (gamemaster) {
+    const decision = serviceDecision(options, gamemaster, context);
+    game?.gm.onServiceCheck(decision.check, decision.off);
+  } else game?.gm.onServiceCheck(async () => "the Game master role is not defined");
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
   // exit: 0 complete, 1 not complete, 2 the game cannot be asked. Nothing is changed (bridge/README.md).
   if (process.argv.includes("--bridge-check")) {
@@ -377,6 +385,7 @@ async function main(): Promise<void> {
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
+        verifyTheme: async (theme) => (await game?.gm.checkTheme(theme)) ?? [],
         verifyEvent: async (data) => (await game?.gm.checkEvent(data)) ?? [],
         // the check that saves nothing (#433) says which names the game could not be asked about; with no game, all of them
         confirmNames: async (refs) => (await game?.gm.checkNames(refs)) ?? refs.map(() => ({ state: "unchecked" as const, why: "this server has no game to ask" })),
@@ -473,7 +482,17 @@ async function main(): Promise<void> {
   let clockWarned = false;
   let resourcesWarned = false;
   let ticks = 0;
-  const tick = () =>
+  // One minute's work at a time: a minute that comes while the last one still runs is skipped (a slow game or store
+  // must not pile ticks up, each sending the same countdown bars and reads again).
+  let ticking = false;
+  const tick = () => {
+    if (ticking) return;
+    ticking = true;
+    void minute().finally(() => {
+      ticking = false;
+    });
+  };
+  const minute = () =>
     sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
       .then(async (store) => {
         // An approval nobody decided in time is over, whether or not anyone looks.
@@ -553,7 +572,7 @@ async function main(): Promise<void> {
     const gm = game?.gm;
     void gracefulStop({
       waitMs: NEWS_CLEAR_WAIT_MS,
-      ...(gm ? { clear: (signal: AbortSignal, deadline: number) => gm.clearNews(signal, deadline) } : {}),
+      ...(gm ? { clear: (signal: AbortSignal, deadline: number) => gm.clearNews(signal, deadline), bars: (signal: AbortSignal, deadline: number) => gm.closeBars(signal, deadline) } : {}),
       close: () => http.close(),
       log: (line) => console.error(`[swg-gamemaster] ${line}`),
       exit: (code) => process.exit(code),
