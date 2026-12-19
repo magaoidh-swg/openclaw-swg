@@ -24,7 +24,9 @@ describe("what the bridge says it is", () => {
     // a message with an OK button only, and the character builder in hello, from bridge 8 (issues #313, #267): answers, not verbs
     expect(BRIDGE_ANSWERS_SINCE.askOk).toBe(8);
     expect(BRIDGE_ANSWERS_SINCE.builder).toBe(8);
-    expect(BRIDGE_NEWEST).toBe(8);
+    // an edition that ends by itself (news set ttl) and news action=get, from bridge 9 (issue #394): an answer, not a verb
+    expect(BRIDGE_ANSWERS_SINCE.newsEnds).toBe(9);
+    expect(BRIDGE_NEWEST).toBe(9);
   });
 
   it("reads builder= and builderCredits= from bridge 8's hello, and knows nothing of them from an older one (issue #267)", () => {
@@ -137,7 +139,7 @@ describe("the bridge check (--bridge-check)", () => {
   });
 
   it("says whether the game was started with the character builder on, from bridge 8 (issue #267)", () => {
-    const at = (fields: string) => bridgeCheck(parseHello(`protocol=2 bridge=8 verbs=${all} eval=0 scene=naboo detached=1 ${fields}`, BOOT));
+    const at = (fields: string) => bridgeCheck(parseHello(`protocol=2 bridge=${BRIDGE_NEWEST} verbs=${all} eval=0 scene=naboo detached=1 ${fields}`, BOOT));
     expect(at("builder=1 builderCredits=1").lines).toContain("character builder: ON ([CharacterBuilder] builderEnabled): any player at a builder terminal, or holding a blue frog, takes items and skills, and credits (creditsEnabled)");
     expect(at("builder=1 builderCredits=0").lines).toContain("character builder: ON ([CharacterBuilder] builderEnabled): any player at a builder terminal, or holding a blue frog, takes items and skills");
     expect(at("builder=0 builderCredits=0").lines).toContain("character builder: off");

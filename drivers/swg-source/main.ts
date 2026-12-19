@@ -42,6 +42,7 @@ import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
 import { NEWS_CLEAR_WAIT_MS } from "./gm.js";
+import { gracefulStop } from "./stop.js";
 import type { RunState } from "./storyrun.js";
 import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
@@ -539,36 +540,20 @@ async function main(): Promise<void> {
   setInterval(() => void tick(), 60_000).unref();
   for (const line of webStartLines({ on: !!web, password: !!webPassword, declaredPrivate: webPrivate, actions: webActions, ...(webAllow ? { allow: webAllow.entries } : {}), proxies: webProxies })) console.error(`[swg-gamemaster] ${line}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp; developer (the main token, ${options.tools.length} tools)${roles.length ? `; other roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
-  // A graceful stop clears the editions this process sent, then exits. The wait is capped: a game
-  // that does not answer, or a send already in flight that does not finish, does not hold the stop.
+  // A graceful stop: one deadline from the signal. The news is cleared in the time it leaves, every
+  // planet not cleared is logged, and the process exits by it whatever the game does (stop.ts).
   let stopping = false;
   const stop = () => {
     if (stopping) return;
     stopping = true;
-    let finished = false;
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      http.close(() => process.exit(0));
-    };
-    const cap = setTimeout(finish, NEWS_CLEAR_WAIT_MS);
-    const clearing = game?.gm.clearNews();
-    if (!clearing) {
-      clearTimeout(cap);
-      finish();
-      return;
-    }
-    void clearing.then(
-      (lines) => {
-        clearTimeout(cap);
-        for (const line of lines) console.error(`[swg-gamemaster] news: ${line}`);
-        finish();
-      },
-      () => {
-        clearTimeout(cap);
-        finish();
-      },
-    );
+    const gm = game?.gm;
+    void gracefulStop({
+      waitMs: NEWS_CLEAR_WAIT_MS,
+      ...(gm ? { clear: (signal: AbortSignal, deadline: number) => gm.clearNews(signal, deadline) } : {}),
+      close: () => http.close(),
+      log: (line) => console.error(`[swg-gamemaster] ${line}`),
+      exit: (code) => process.exit(code),
+    });
   };
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, stop);
 }

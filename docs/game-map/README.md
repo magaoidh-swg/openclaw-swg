@@ -330,7 +330,7 @@ they were.
 | NPC conversation window | A cast entry's greeting and topics | #397 |
 | Countdown bar | The last hour of a phase that ends by `days` | #396 |
 | NewsNet call-out | A headline's edition: a new headline | #395 |
-| NewsNet fallback | A headline's edition: cleared when the service stops, when a planet is switched off, and once at the start when there is no edition. Built (#394) | #394 |
+| NewsNet fallback | A headline's edition: it ends by itself 15 minutes after the last send (bridge 9's `ttl`), and is cleared when the service stops, when a planet is switched off, and when a planet holds one the service does not. Built (#394) | #394 |
 
 **What the lore drives for everyone** (the element `game.zone.world`, added for these views):
 

@@ -692,7 +692,7 @@ stateDiagram-v2
 | Which zones are up, and when each last changed | The service's memory | Asked again at once | **No**: asked again at the first look, within a minute; what was placed is recognised by its zone's mark | Yes |
 | The zones a person switched to "do not use", and what waits for a zone (a world change, a story's step) | The store | Yes | Yes | Yes |
 | The news: every headline, its planet, its source and when it stops being news | The store | Yes | Yes | Yes |
-| A planet's edition on its NewsNet terminals (bridge 1) | Game memory only; not saved | **No**: the service sends it again within a minute of the zone being up | A graceful stop clears it before the process exits. A crash leaves it; the next start clears a planet that is up and has no edition, and sends the edition where there is one | Yes |
+| A planet's edition on its NewsNet terminals (bridge 9) | Game memory only; not saved | **No**: the service sends it again within a minute of the zone being up | A graceful stop clears it before the process exits. A crash leaves it until its `ttl` runs out (fifteen minutes at most); the next start asks each planet what it holds and clears an edition it does not hold | Yes |
 | What the game's bridge is: its version, its verbs | The service's memory, from the game's answer to `hello` | Asked again | Asked again | Yes |
 | A playable story's run: the quest and task it is on, the option picked at a choice, the branch being played, whether a question is open | The store | Yes | Yes | Yes |
 | A question in a window: who was asked what, and the answer or "no answer" | The store. The window itself is game memory only | The question, yes; **the window, no**: an agent's ends as "no answer", a story's is opened again at the player's next login | Yes: the answer is read from the event file | A question ends as "no answer" after its minutes; a story's choice waits |
@@ -3089,39 +3089,62 @@ stateDiagram-v2
 | What does it cost? | One short request for each rule-made headline, a few a day, on the Model use page under "Writing the news" |
 
 **Into the game.** The game's side is a script on the terminal and a bridge verb `news`
-([the assessment](../proposals/news-terminals.md) says why it is built so). A game has it from
-bridge 1; the service knows which bridge a game runs because the game says so ("What the game's
-bridge is" above). Every minute, and
-after anything that changes the news, it works out each running planet's edition and sends it to
-that planet's game server when it differs from what was sent in this start of the game, and again
-every ten minutes (a planet's game server can restart alone). A planet with no news left is told
-to clear it. The first look after the service starts clears every planet that is up and has no
-edition, so one a crash left behind does not stay. A planet switched off is cleared while its zone
-is up. A graceful stop clears every planet that is up. A zone that is down is not asked. Nothing
-is saved.
+([the assessment](../proposals/news-terminals.md) says why it is built so). The service sends the
+news to a game whose bridge is 9 or later, where an edition ends by itself ([the
+protocol](gm-bridge-protocol.md)); it knows which bridge a game runs because the game says so
+("What the game's bridge is" above). A game before bridge 9 is sent nothing. Nothing is saved.
+
+- **Sending.** Every minute, and after anything that changes the news, the service works out each
+  running planet's edition and sends it (`news action=set`) to that planet's game server with
+  `ttl=900`: when it differs from what was sent to this run of the planet's server, and again
+  every five minutes. The game shows an edition only until its `ttl` runs out on the game server's
+  own clock, then the game's own headline again.
+- **Why 900 seconds and five minutes.** The service looks every minute, so a resend lands within a
+  minute of being due. A `ttl` of three resends keeps the edition up through two sends that fail in
+  a row (a zone busy, a console that does not answer), and a service that stops sending leaves
+  the game's own headline behind within fifteen minutes. A send is one console call for each
+  planet that is up, every five minutes.
+- **What a planet holds.** A planet with nothing to show is asked once for each run of its game
+  server what it holds (`news action=get`). When that is an edition this service does not hold
+  (one an earlier run of the service left, also on a planet that was down when the service
+  started and came up later), it is cleared; when it holds none, nothing is sent until there is
+  news. A planet whose news ran out is cleared. A planet switched off is cleared while its zone is
+  up. A zone that is down is not asked.
+- **The clear at a stop is the prompt way; the `ttl` is the safety net.** A graceful stop (SIGTERM
+  or SIGINT) has one deadline of three seconds from the signal. No send starts any more, and one
+  under way is told to give up; the wait for it ends at the deadline. In the time that is left,
+  every planet that is up and may hold an edition is cleared, so its terminals show the game's own
+  headline at once. Every planet not cleared is logged with why (the game did not answer in
+  time, the stop ran out of time, the game refused), and when nothing was cleared the log says
+  why (the game is not up, its bridge did not answer `hello` or is older than 9, no planet holds
+  an edition). The process exits at the deadline whatever the game does. A crash, a kill, or a
+  planet the stop did not reach shows its edition until its `ttl` runs out, fifteen minutes at
+  most, with no call needed.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Unknown: the service starts, or the game restarts
+    [*] --> Unknown: the service starts, or the planet's game server starts
     Unknown --> Sent: the planet's game server took its edition
-    Unknown --> Cleared: the first look finds no edition
-    Unknown --> NoTerminals: the game's bridge has no verb news (bridge 0)
-    Sent --> Sent: the edition changed or ten minutes passed, so it is sent again
+    Unknown --> Cleared: news get finds none, or one this service does not hold is cleared
+    Unknown --> NoTerminals: the game's bridge is older than 9
+    Sent --> Sent: the edition changed or five minutes passed, so it is sent again with its ttl
     Sent --> Cleared: the service stops, or the planet is switched off, or no edition is left
+    Sent --> Expired: nothing was sent within the ttl (a crash, a kill, a stop that did not reach it)
+    Expired --> Sent: the service sends again
     Cleared --> Sent: an edition is sent
-    Sent --> Unknown: the game restarts (it kept nothing)
-    Cleared --> Unknown: the game restarts (it kept nothing)
-    NoTerminals --> Unknown: the game restarts (a new build may have the script)
+    Sent --> Unknown: the planet's game server restarts (it kept nothing)
+    Cleared --> Unknown: the planet's game server restarts (it kept nothing)
+    NoTerminals --> Unknown: the game restarts (a new build may have bridge 9)
     NoTerminals --> NoTerminals: nothing is sent in this start, said once
 ```
 
 | Question | Answer |
 |---|---|
-| What survives a restart of the service? | Every headline: they are in the store. What it had sent to each planet is forgotten. At the first look, a planet that is up and has an edition is sent it, and a planet that is up and has none is cleared once. A graceful stop clears every planet that is up before the process exits. A planet whose zone is down is not asked |
-| What survives a restart of the game? | Nothing in the game: an edition is kept in the game's memory. The service notices the new start and sends every planet its edition again within a minute |
-| What if the game has no news script? | Its bridge says so: it is bridge 0. The service sends nothing, and writes one line in its log for each start of the game: "the game has no news terminals (this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts)". The news is still told by characters and to agents |
-| What if the service is down? | A graceful stop clears the edition first, and the terminals show the game's own war headline. A crash leaves the last edition in that planet's memory until the zone restarts, or until the service is up again and its first look clears a planet that has no edition |
-| What does a terminal show with no news? | The game's own war headline. That is also what it shows after a graceful stop, after its planet is switched off, and at the service's first look when the planet has no edition |
+| What survives a restart of the service? | Every headline: they are in the store. What it had sent to each planet is forgotten. At the first look, a planet that is up and has an edition is sent it; a planet that has none is asked what it holds, and cleared when that is an edition. A planet whose zone is down is asked when it comes up. A graceful stop clears every planet that is up before the process exits |
+| What survives a restart of the game? | Nothing in the game: an edition is kept in the game's memory. The service notices the new start of each planet's server and sends it its edition again within a minute |
+| What if the game's bridge is older than 9? | Its bridge says so. The service sends nothing, and writes one line in its log for each start of the game: "the game has no news terminals (this needs bridge 9; the game runs bridge 8: update the game's scripts)" (bridge 0: "this needs bridge 1"). The news is still told by characters and to agents |
+| What if the service is down? | A graceful stop clears the edition first, and the terminals show the game's own war headline. Otherwise (a crash, a kill, a planet the stop did not reach in time) the game shows the last edition until its `ttl` runs out, fifteen minutes at most after the last send, then its own headline |
+| What does a terminal show with no news? | The game's own war headline. That is also what it shows after a graceful stop, after its planet is switched off, and once an edition's `ttl` has run out |
 | When does a headline stop being news? | When its days are over (seven unless said otherwise). It stays in the table and on the News page; it leaves every edition |
 | Can the same thing be reported twice? | No. A rule-made headline carries what it is about (an arc's phase and whether it began, passed half or ended; a story) and is written once |
 | What is not news? | Anything players do outside an arc or a playable story: the game reports none of it to the service. A story an agent closes by hand is not news either; only one the server ran to its end |
@@ -3538,7 +3561,7 @@ Chronicles are untouched: they are saved game objects, and each player is on the
 on. Scene actors are gone. A scene that was in progress has ended without an ending; nothing
 re-stages it by itself. What arcs put into the world is gone too, and is placed again by the
 service within a minute of the game being up. So is each planet's edition of the news, where the
-game has the news script. The MCP server keeps running and its tools work again once the game is
+game has bridge 9. The MCP server keeps running and its tools work again once the game is
 up. The resource report keeps its readings; while the game is down its clock stands still, and so
 do the days each resource type has left.
 

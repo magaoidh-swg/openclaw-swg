@@ -77,6 +77,9 @@ export const BRIDGE_ANSWERS_SINCE = {
   // hello says whether the game was started with the character builder switched on (builder=) and whether it hands out
   // credits (builderCredits=) (issue #267; swgsource-dsrc pull request 26)
   builder: 8,
+  // news set takes ttl (required) and the edition ends by itself on the game's own clock; news action=get says what a
+  // planet holds (issue #394; swgsource-dsrc pull request 27). The service sends the news only to such a game
+  newsEnds: 9,
 } as const;
 
 /** Whether this game's bridge gives that later answer. */
@@ -192,6 +195,14 @@ export function missingVerb(verb: BridgeMethod, info: BridgeInfo): string {
   // A bridge that says it is new enough and still lacks the verb was built from changed scripts: say which verb.
   const what = info.bridge >= since ? `this needs the bridge verb "${verb}" (in bridge ${since} and later)` : `this needs bridge ${since}`;
   return `${what}; the game runs ${bridgeName(info)}: update the game's scripts`;
+}
+
+/**
+ * Why a call that needs a later answer of a verb is not made on this game, in one sentence that names both versions:
+ * "this needs bridge 9; the game runs bridge 8: update the game's scripts".
+ */
+export function missingAnswer(what: keyof typeof BRIDGE_ANSWERS_SINCE, info: BridgeInfo): string {
+  return `this needs bridge ${BRIDGE_ANSWERS_SINCE[what]}; the game runs ${bridgeName(info)}: update the game's scripts`;
 }
 
 /**
