@@ -203,12 +203,15 @@ it is for. Before the send button is the model, which reads as the model and its
 ("claude-sonnet-5-5 · Low"; the provider's own effort is not named) and opens the four choices: the
 provider, the model (listed by the provider, or typed when it cannot list them), the effort, and
 for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
-key or address set are offered: keys are entered on the Settings page, never in the chat; a
-conversation whose provider is no longer set up says so in a line under the composer. A new
-conversation starts from the job's model here; choosing what you are making moves the model to
-that job's. The choice is kept with the conversation and shown again when it is opened. The
-Studio checks it on every turn and refuses an effort or a switch the provider does not take, in a
-sentence. When the model thinks aloud, its thinking shows in the chat as it happens and is not
+key or address set are offered: keys are entered on the Settings page, never in the chat; with
+only one set up the menu shows it as text, not as a choice; a conversation whose provider is no
+longer set up says so in a line under the composer. A new conversation starts from the job's
+model here; choosing what you are making moves the model to that job's. The choice is kept with
+the conversation, as it ran (the model's name trimmed), and shown again when it is opened. The
+Studio checks it on every turn and refuses, in one sentence that does not repeat what was sent, a
+provider it does not know or that is not set up, a choice with no model, an effort or a thinking
+switch the provider does not take, and a job other than anything, a story or an arc. Each run is
+counted on the Model use page under its job, with the model and effort it ran on. When the model thinks aloud, its thinking shows in the chat as it happens and is not
 kept. A character answering a player always uses the model chosen here.
 
 What the jobs used is on the **Model use** page: each run with its tokens in and out, by job, by

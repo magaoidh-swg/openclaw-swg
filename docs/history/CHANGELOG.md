@@ -29,6 +29,13 @@ a release gives that heading its version and starts an empty one.
   one answer wins; and the open windows are kept apart from the 60 questions of the history, so none falls out while
   it is open.
 
+- **The Studio chat's model choice is checked by the service, in one sentence** (#190). Every part of a choice it
+  cannot run is refused with one sentence that does not say back what was sent: a provider it does not know or that
+  is not set up, a choice with no model, an effort or a thinking switch the provider does not take, a job other than
+  anything, a story or an arc. Before, an unknown provider, effort or job came back as a list of field errors.
+  Nothing runs and the conversation keeps its last choice, kept as it ran (the model's name trimmed). With one
+  provider set up, the composer's model menu shows it as text, not as a choice. No store migration.
+
 ### Rule profiles by the kind of server (#511)
 
 No store migration. No backwards compatibility: a store or a configuration that names Relaxed or Developer reads

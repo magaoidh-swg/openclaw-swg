@@ -373,14 +373,23 @@ class ModelChoice(BaseModel):
     source: Literal["settings", "environment", "chat", "agent"] = "settings"
 
 
-class ChatChoice(BaseModel):
-    """The model a person chose in the Studio's chat for one conversation. Stored with the conversation."""
+# What a person can be making in the chat: the jobs its choice may name (the page's MAKING, lib/chat-choice.ts).
+CHAT_JOBS: tuple[JobId, ...] = ("chat", "story", "arc")
+THINKING: tuple[Thinking, ...] = ("default", "on", "off")
 
-    job: JobId = "chat"
-    provider: ProviderId
-    model: str = Field(min_length=1, max_length=200)
-    effort: Effort = "default"
-    thinking: Thinking = "default"
+
+class ChatChoice(BaseModel):
+    """The model a person chose in the Studio's chat for one conversation. Stored with the conversation.
+
+    Its values are plain text here: `picked` checks each one and refuses what is wrong with one sentence, where a
+    check of its type would answer with a list a person cannot read.
+    """
+
+    job: str = Field(default="chat", max_length=40)
+    provider: str = Field(default="", max_length=40)
+    model: str = Field(default="", max_length=200)
+    effort: str = Field(default="default", max_length=40)
+    thinking: str = Field(default="default", max_length=40)
 
 
 class Vault:
@@ -506,30 +515,43 @@ def picked(
 ) -> ModelChoice:
     """The model a person chose in the chat. Raises ``ValueError`` with a sentence when it cannot be used.
 
-    The provider must be set up here (a key is never typed in the chat), and the effort and the thinking must be
-    ones the provider takes.
+    The provider must be one this service knows and set up here (a key is never typed in the chat), the model must
+    be named, and the effort and the thinking must be ones the provider takes. Nothing the person sent is said back.
     """
-    kind = PROVIDERS[chosen.provider]
-    if chosen.effort not in kind.efforts:
+    job = next((j for j in CHAT_JOBS if j == chosen.job), None)
+    if job is None:
+        raise ValueError("what you are making must be anything (chat), a story or an arc")
+    provider = next((p for p in PROVIDERS if p == chosen.provider), None)
+    if provider is None:
+        raise ValueError("there is no such provider: the Settings page lists the ones this service knows")
+    kind = PROVIDERS[provider]
+    model = chosen.model.strip()
+    if not model:
+        raise ValueError(f"no model is chosen: choose one of {kind.label}'s models")
+    effort = next((e for e in kind.efforts if e == chosen.effort), None)
+    if effort is None:
         raise ValueError(f"{kind.label} takes effort {', '.join(kind.efforts)}")
-    if chosen.thinking != "default" and not kind.thinking:
+    thinking = next((t for t in THINKING if t == chosen.thinking), None)
+    if thinking is None:
+        raise ValueError("thinking is on, off or the model's default")
+    if thinking != "default" and not kind.thinking:
         raise ValueError(f"{kind.label} has no switch for thinking: its effort decides how much it thinks")
-    if chosen.provider == "anthropic" and chosen.thinking == "off":
-        thinking_off(chosen.model.strip(), chosen.effort)
-    base_url, api_key = reach(settings, vault, chosen.provider, providers)
+    if provider == "anthropic" and thinking == "off":
+        thinking_off(model, effort)
+    base_url, api_key = reach(settings, vault, provider, providers)
     if kind.needs_key and api_key is None:
         raise ValueError(f"{kind.label} has no API key: add one on the Settings page")
     if kind.needs_url and not base_url:
         raise ValueError(f"{kind.label} has no address: add one on the Settings page")
     return ModelChoice(
-        job=chosen.job,
-        provider=chosen.provider,
-        model=chosen.model.strip(),
-        effort=chosen.effort,
-        thinking=chosen.thinking,
+        job=job,
+        provider=provider,
+        model=model,
+        effort=effort,
+        thinking=thinking,
         base_url=base_url,
         api_key=api_key,
-        max_tokens=JOBS[chosen.job].max_tokens,
+        max_tokens=JOBS[job].max_tokens,
         source="chat",
     )
 
