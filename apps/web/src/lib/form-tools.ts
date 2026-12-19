@@ -43,6 +43,8 @@ export type Built<D> = { ok: true; draft: D; set: string[]; line?: string } | { 
 export interface FormLists {
   /** The game's ground planets. */
   planets?: readonly string[];
+  /** The game's war score regions (#499): a theme's war rule names one of them. */
+  regions?: readonly string[];
 }
 
 /**
@@ -97,7 +99,7 @@ const FIELDS: Record<string, Field> = {
   holiday: { words: "the holiday", label: "Holiday", schema: S.other.holiday, shape: "text", on: only("event") },
   attendance: { words: "who is counted and paid", label: "Attendance", schema: S.other.attendance, shape: "object", on: only("event"), ids: (id) => id.startsWith("herald-") || id.startsWith("attendance-") },
   // a theme's time (#486): the words of the one schedule a theme takes, beside its dates; and the two lines of the news
-  schedule: { words: "its time", label: "Its time", schema: S.theme.schedule, shape: "object", on: only("theme"), ids: ["repeat", "theme-maxdays"] },
+  schedule: { words: "its time", label: "Its time", schema: S.theme.schedule, shape: "object", on: only("theme"), ids: ["repeat", "theme-maxdays", "theme-until-region", "theme-until-side", "theme-until-share"] },
   headlines: { words: "its headlines", label: "Headlines", schema: S.theme.headlines, shape: "object", on: only("theme"), ids: (id) => id.startsWith("headline-") },
 };
 
@@ -224,7 +226,7 @@ export function setFields(draft: LoreDraft, args: unknown, lists: FormLists = {}
       const ids = FIELDS[name]?.ids;
       return typeof ids === "function" ? ids(id) : ids?.includes(id);
     });
-  for (const problem of formProblems(next)) {
+  for (const problem of formProblems(next, { ...(lists.regions ? { regions: lists.regions } : {}) })) {
     const name = owner(problem.field);
     if (name) problems.push(`${name}: ${problem.problem}`);
   }

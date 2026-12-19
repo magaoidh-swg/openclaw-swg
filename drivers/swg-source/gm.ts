@@ -124,8 +124,10 @@ import type { GameEvent, Gift, StoryStart } from "../../packages/core/store.js";
 import { createStoryRunner, questTasks, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET, stagesFight, stepCompletes, type Placed } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { answers, asksOk, BRIDGE_ANSWERS_SINCE, type BridgeInfo, bridgeName, hasVerb, missingAnswer, missingVerb } from "./hello.js";
-import { closeSentence, readClose, readTimer, timerSentence } from "./countdown.js";
+import { closeSentence, readClose, readTimer, timerSentence, type CloseAnswer, type TimerAnswer } from "./countdown.js";
+import { createPhaseBar } from "./phasebar.js";
 import { readWarScore, warScoreText } from "./warscore.js";
+import { bridgeWarReader, createWarFacts, warUntilProblems } from "./warfacts.js";
 import { createVerbs } from "./verbs.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
@@ -138,7 +140,7 @@ import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapP
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { castAppearance, castEntryProblem, castTitles, storyCastProblems } from "../../packages/core/cast.js";
 import { everyQuest, pickOptions, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
-import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
+import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type GameFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { bars as roadmapBars, comingLines, roadmapLines, roadmapWindow, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
@@ -202,7 +204,7 @@ import { createEvents } from "./events.js";
 import { auditLines, createAudit } from "./audit.js";
 import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
 import { checkContent, CONTENT_KIND_HELP, configSettingTold, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
-import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
+import { inForce, toldAs, whenOf, windowNow } from "../../packages/core/when.js";
 import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
@@ -323,9 +325,13 @@ export interface GmDeps {
   /** One sqlplus run in the database container with this script on stdin: the service's own constant queries. */
   sqlplus?: (script: string, signal?: AbortSignal) => Promise<{ code: number; out: string }>;
   /** The facts a phase's `until` is checked against: the resource report's newest reading (resources.ts). Undefined: unknown. */
-  resourceFacts?: () => Promise<ResourceFacts | undefined>;
+  resourceFacts?: () => Promise<GameFacts | undefined>;
   /** The live types of the resource report's newest reading, with what is rare (resources.ts): what an arc pattern is matched against. */
   resourceViews?: () => Promise<TypeView[]>;
+  /** The war score categories of the game's table (the region picker's list): what a war `until` is checked against (#499). Undefined: it cannot be read. */
+  warRegionNames?: () => Promise<string[] | undefined>;
+  /** The names of the characters online now, lower case; undefined when it cannot be said. One read for everyone (the countdown bar, #396). */
+  onlineNames?: (signal?: AbortSignal) => Promise<string[] | undefined>;
 }
 
 function num(v: unknown): number | undefined {
@@ -1047,6 +1053,8 @@ export function createGm(d: GmDeps) {
    */
   async function arcLines(store: Store, now: number, textMax: number, keep: (arc: Content) => boolean = () => true): Promise<string[]> {
     const out: string[] = [];
+    // who holds a war region a phase waits on, as last read (#499): the agent sees what the clock sees
+    const facts = await arcFacts();
     for (const run of await store.listArcRuns(["running", "suspended"])) {
       const arc = await store.getContent(run.arc);
       if (!arc || !keep(arc)) continue;
@@ -1061,7 +1069,7 @@ export function createGm(d: GmDeps) {
       // a character of the phase that offers one of them by itself (#500): the server opens the window, an agent does not start it for them
       const by = run.state === "running" && (await offersOnNow()) ? (phases[run.phase]?.world ?? []).filter((w) => w.offers && told.some((t) => t.id === w.offers?.story)) : [];
       const offering = by.map((w) => ` ${w.name ?? w.mobile ?? w.cast ?? "A character"} offers "${told.find((t) => t.id === w.offers?.story)?.title}" to whoever says "${w.offers?.word}" near it, and the server starts it on their Yes: do not start it for them as well.`).join("");
-      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}${offers}${offering}  (${arc.id})`, whereLabel(arc)));
+      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now, facts)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}${offers}${offering}  (${arc.id})`, whereLabel(arc)));
     }
     return out;
   }
@@ -1092,23 +1100,41 @@ export function createGm(d: GmDeps) {
 
   /** What the rules that write news need: whether characters are named (the News page's switch, else the configuration), and how to describe one who is not. */
   /**
-   * A phase's `until` names a resource type: nothing is invented, so it must be live in the resource
-   * report's newest reading. Without a report it cannot be checked, and is taken as written.
+   * A phase's `until` names a resource type or a war region: nothing is invented, so the type must be live in the
+   * resource report's newest reading and the region one of the game's war score table. What cannot be read now is
+   * taken as written.
    */
   async function untilProblems(phases: ReadonlyArray<Pick<ArcPhase, "title" | "until">>): Promise<string[]> {
     const out: string[] = [];
+    const regions = phases.some((ph) => ph.until?.kind === "war") && d.warRegionNames ? await d.warRegionNames().catch(() => undefined) : undefined;
     for (const [i, ph] of phases.entries()) {
-      for (const type of ph.until && ph.until.type !== "{type}" ? [ph.until.type] : []) {
+      const until = ph.until;
+      if (until?.kind === "war") {
+        out.push(...warUntilProblems(until.region, `phase ${i + 1} "${ph.title}"`, regions));
+        continue;
+      }
+      for (const type of until && until.type !== "{type}" ? [until.type] : []) {
         const live = d.liveType ? await d.liveType(type).catch(() => undefined) : undefined;
-        if (live === null) out.push(`phase ${i + 1} "${ph.title}" ends when ${conditionText(ph.until as NonNullable<typeof ph.until>)}, and the resource report's newest reading has no live type ${type}: name one it lists (resources planet=<planet>)`);
-        else if (live && ph.until?.planet && !live.planets.includes(ph.until.planet)) out.push(`phase ${i + 1} "${ph.title}" names ${live.name} on ${ph.until.planet}, and the report has it on ${live.planets.join(", ")} only`);
+        if (live === null) out.push(`phase ${i + 1} "${ph.title}" ends when ${conditionText(until as NonNullable<typeof until>)}, and the resource report's newest reading has no live type ${type}: name one it lists (resources planet=<planet>)`);
+        else if (live && until?.planet && !live.planets.includes(until.planet)) out.push(`phase ${i + 1} "${ph.title}" names ${live.name} on ${until.planet}, and the report has it on ${live.planets.join(", ")} only`);
       }
     }
     return out;
   }
 
-  /** The facts a phase's `until` is checked against; undefined (unknown) when the resource report has no reading. */
-  const arcFacts = async (): Promise<ResourceFacts | undefined> => (d.resourceFacts ? d.resourceFacts().catch(() => undefined) : undefined);
+  /** A theme's time that ends on who holds a war region names a region of the game's war score table (#499), as an arc's phase does. */
+  async function themeUntilProblems(theme: Pick<Content, "kind" | "data" | "starts" | "ends">): Promise<string[]> {
+    const until = whenOf(theme).when?.until;
+    if (until?.kind !== "war") return [];
+    const regions = d.warRegionNames ? await d.warRegionNames().catch(() => undefined) : undefined;
+    return warUntilProblems(until.region, "the theme", regions, "is out of force");
+  }
+
+  /** Who holds a war region, read through the bridge and kept (warfacts.ts, #499): one read a region in five minutes, never per player. */
+  const war = createWarFacts({ now: () => (d.now ? d.now() : Date.parse(d.iso())), read: bridgeWarReader({ needAnswer: (signal) => verbs.needAnswer("world action=gcw_status", "gcwStatus", signal), bridge: (_verb, params, signal) => d.bridge("world", params, signal) }) });
+
+  /** The facts an `until` is checked against: the resource report's newest reading (undefined: none) and who holds each war region, as last read. */
+  const arcFacts = async (): Promise<GameFacts | undefined> => ({ ...(d.resourceFacts ? await d.resourceFacts().catch(() => undefined) : undefined), ...(await war.facts()) });
 
   async function newsOptions(): Promise<NewsOptions> {
     let names = s.newsNames !== false;
@@ -1551,6 +1577,10 @@ export function createGm(d: GmDeps) {
   }
 
   let parkStoryStart: Approvals["park"] | undefined;
+  /** The roles' per-call decision for a call the service makes by itself about one character (set by main.ts; #396). */
+  let serviceCheck: ((tool: string, args: Record<string, unknown>, player: string, signal?: AbortSignal) => Promise<string | undefined>) | undefined;
+  /** Why the service may make no call of this tool by itself now: a person switched it off for the Game master (set by main.ts). */
+  let serviceOff: ((tool: string, signal?: AbortSignal) => Promise<string | undefined>) | undefined;
   let refreshStoryCaller: ((saved: Caller, signal?: AbortSignal) => Promise<Caller>) | undefined;
   async function checkStoryStart(content: Content, plan: Plan, player: string, queued?: StoryStart, signal?: AbortSignal) {
     const args = { action: "start", plan: content.id, player };
@@ -1701,11 +1731,11 @@ export function createGm(d: GmDeps) {
    * closes the open one before it opens another, and closes a bar at zero itself. Nothing is kept here: the bar is not
    * shown again after a logout, and the caller shows it again with elapsed.
    */
-  async function countdown(player: string, how: "timer" | "timer_close", p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  async function countdown(player: string, how: "timer" | "timer_close", p: Record<string, unknown>, signal?: AbortSignal, out?: { timer?: TimerAnswer; close?: CloseAnswer }): Promise<string> {
     if (how === "timer_close") {
       const page = p.page === undefined || p.page === null || p.page === "" ? undefined : nameArg(typeof p.page === "number" ? String(p.page) : p.page, TIMER_PAGE, "page: the page id narrate how=timer answered (a whole number), or leave it out to close whatever bar is open");
       await verbs.need("timer_close", signal);
-      return asyncVerb("timer_close", { player, page }, { tool: "narrate", player, detail: `countdown bar closed for ${player}${page ? ` (page ${page})` : ""}`, undoable: false }, signal, (ev) => closeSentence(readClose(ev.ok !== false, ev.detail ?? ""), player));
+      return asyncVerb("timer_close", { player, page }, { tool: "narrate", player, detail: `countdown bar closed for ${player}${page ? ` (page ${page})` : ""}`, undoable: false }, signal, (ev) => closeSentence((out ? (out.close = readClose(ev.ok !== false, ev.detail ?? "")) : readClose(ev.ok !== false, ev.detail ?? "")), player));
     }
     if (p.title !== undefined && p.title !== null && p.title !== "") throw new Refusal("title: the countdown bar has no title; say in text what the seconds count");
     const text = oneLine(p.text, "text (the bar's prompt)", NARRATE_MAX.timer);
@@ -1713,7 +1743,7 @@ export function createGm(d: GmDeps) {
     const elapsed = wholeIn(p.elapsed, "elapsed (the seconds already gone)", 0, seconds - 1, 0);
     await verbs.needAnswer("narrate how=timer", "narrateTimer", signal);
     const detail = `countdown bar for ${player}, ${seconds} s${elapsed ? ` (${elapsed} s already gone)` : ""}: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`;
-    return asyncVerb("narrate", { player, how, text, seconds, elapsed }, { tool: "narrate", player, detail, undoable: false }, signal, (ev) => timerSentence(readTimer(ev.ok !== false, ev.detail ?? ""), player));
+    return asyncVerb("narrate", { player, how, text, seconds, elapsed }, { tool: "narrate", player, detail, undoable: false }, signal, (ev) => timerSentence((out ? (out.timer = readTimer(ev.ok !== false, ev.detail ?? "")) : readTimer(ev.ok !== false, ev.detail ?? "")), player));
   }
 
   interface EvalRun {
@@ -2488,6 +2518,33 @@ export function createGm(d: GmDeps) {
    */
   const fightsIn = (plan: Plan): boolean => everyQuest(plan).some((q) => q.steps.some(stagesFight));
 
+  /** The countdown bar of a phase's last hour (phasebar.ts, #396): shown by the service, by rule, to the phase's ledger. */
+  const phaseBar = createPhaseBar({
+    store: () => stories(),
+    now: () => (d.now ? d.now() : Date.parse(d.iso())),
+    online: async (signal) => (d.onlineNames ? d.onlineNames(signal) : undefined),
+    off: async (signal) => (serviceOff ? serviceOff("narrate", signal) : undefined),
+    decide: async (player, args, signal) => (serviceCheck ? serviceCheck("narrate", args, player, signal) : undefined),
+    show: async (player, text, seconds, elapsed, signal) => {
+      const out: { timer?: TimerAnswer } = {};
+      let said: string;
+      try {
+        said = await asService(() => api.narrate({ player, how: "timer", text, seconds, elapsed }, signal, out));
+      } catch (e) {
+        // this service's own refusal (a bridge without the timer, an argument it takes for wrong) does not pass by itself
+        if (e instanceof Refusal) return { kind: "refused", text: e.message };
+        throw e;
+      }
+      return out.timer ?? { kind: "unknown", text: said };
+    },
+    close: async (player, page, signal) => {
+      const out: { close?: CloseAnswer } = {};
+      const said = await asService(() => api.narrate({ player, how: "timer_close", page }, signal, out));
+      return out.close ?? { kind: "unknown", text: said };
+    },
+    log: (line) => console.error(`[swg-gamemaster] countdown bar: ${line}`),
+  });
+
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
 
@@ -3104,6 +3161,10 @@ export function createGm(d: GmDeps) {
         if (phases.some((ph) => ph.world?.some((w) => w.kind !== "gcw"))) checked = " The place of each of its world changes on a planet that runs was checked against the game.";
         checked += await notUpNote(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)));
       }
+      if (input.kind === "theme") {
+        const problems = await themeUntilProblems(input);
+        if (problems.length) throw new Refusal(`the theme names something this game does not have. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
+      }
       if (input.kind === "event") {
         const hc = await holidayCheck(input.data);
         if (hc.problems.length) throw new Refusal(`${hc.problems.join("\n")}\nNothing was saved.`);
@@ -3308,13 +3369,14 @@ export function createGm(d: GmDeps) {
         ].join("\n");
       }
       const news = await newsOptions();
-      await tickArcs(store, now, news, await arcFacts());
+      const facts = await arcFacts();
+      await tickArcs(store, now, news, facts);
       if (action === "list") {
         const runs = await store.listArcRuns(p.all === true ? undefined : ["running", "suspended"]);
         const lines: string[] = [];
         for (const run of runs) {
           const arc = await store.getContent(run.arc);
-          lines.push(`${run.arc}  ${arc ? `"${arc.title}"` : "(its content is gone)"}  ${arc ? standing(run, phasesOf(arc), now) : run.state}`);
+          lines.push(`${run.arc}  ${arc ? `"${arc.title}"` : "(its content is gone)"}  ${arc ? standing(run, phasesOf(arc), now, facts) : run.state}`);
         }
         const waiting = (await store.listContent({ kind: "arc", states: ["approved"] })).filter((c) => !runs.some((r) => r.arc === c.id));
         for (const c of waiting) {
@@ -3377,7 +3439,7 @@ export function createGm(d: GmDeps) {
       if (action === "read") {
         const log = await store.arcLog(id, 30);
         return [
-          `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now) : "not started"}`,
+          `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now, facts) : "not started"}`,
           arc.summary,
           // who it is for, as the service holds it (its sides and levels, #496); a line written before those is told as written
           `FOR: ${namesWho(arc.scope) ? `${whoWords(arc.scope)}${audienceOf(arc) ? `. As written: ${audienceOf(arc)}` : ""}` : (audienceOf(arc) ?? "everyone on the server")}`,
@@ -3545,6 +3607,8 @@ export function createGm(d: GmDeps) {
       const themes = await clockThemes(store, at, await arcFacts());
       // a theme's headline is news like any other: the terminals get the edition
       if (themes.length) void api.syncNews();
+      // the countdown bar of a phase's last hour, after the phases moved: shown, or closed when its phase ended early (#396)
+      await phaseBar.tick();
       return { ...done, lore, themes };
     },
 
@@ -4434,11 +4498,11 @@ export function createGm(d: GmDeps) {
       return readVerb("actor", params, signal, `actor ${oid} did not answer: it no longer exists (defeated, expired or removed) or the id is not an actor's. Nothing happened.`);
     },
 
-    /** narrate: free text to one player. Journalled like a tell. */
-    async narrate(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    /** narrate: free text to one player. Journalled like a tell. `out`: what the game answered the countdown bar, typed. */
+    async narrate(p: Record<string, unknown>, signal?: AbortSignal, out?: { timer?: TimerAnswer; close?: CloseAnswer }): Promise<string> {
       const player = playerArg(p.player);
       const how = oneOf(p.how, NARRATE_HOW, "how");
-      if (how === "timer" || how === "timer_close") return countdown(player, how, p, signal);
+      if (how === "timer" || how === "timer_close") return countdown(player, how, p, signal, out);
       if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > NARRATE_MAX[how]) {
         throw new Refusal(`text: 1 to ${NARRATE_MAX[how]} characters for how=${how}`);
       }
@@ -4669,8 +4733,10 @@ export function createGm(d: GmDeps) {
           if (ev.who) await choices.reopen(ev.who, "spoke", signal);
           continue;
         }
+        if (ev.type === "logout" && ev.player) phaseBar.logout(ev.player);
         if (ev.type === "login" && ev.player) {
           await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
+          await phaseBar.login(ev.player, signal); // the countdown bar went with the logout: shown again with the time already gone
           await api.wakeFor(ev.player.toLowerCase(), signal);
           // the windows to choose a reward that the logout closed, or that were never opened
           await choices.reopen(ev.player.toLowerCase(), "login", signal);
@@ -4804,6 +4870,18 @@ export function createGm(d: GmDeps) {
     },
     /** The stories the server is running, for the pages. */
     storyRuns: () => runner.runs(),
+    /** The roles' decision for a call the service makes by itself about one character: the countdown bar (#396). */
+    onServiceCheck: (check: typeof serviceCheck, off?: typeof serviceOff) => {
+      serviceCheck = check;
+      serviceOff = off;
+    },
+
+    /** The graceful stop's part: every countdown bar the service opened is closed, by the deadline (#396). Never throws. */
+    closeBars: (signal?: AbortSignal, deadline?: number): Promise<string[]> => phaseBar.stop(signal, deadline),
+
+    /** The countdown bars the service has open now, by player (#396). */
+    barsOpen: () => phaseBar.open(),
+
     onStoryStartApproval: (park: Approvals["park"], refresh: typeof refreshStoryCaller) => {
       parkStoryStart = park;
       refreshStoryCaller = refresh;
@@ -4842,6 +4920,8 @@ export function createGm(d: GmDeps) {
     /** What is wrong with a story's plan against the game as it is now. */
     checkStory: (plan: Plan) => verifyPlan(plan),
     /** What is wrong with the places of an arc's world changes; none when the game cannot be asked. */
+    /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). */
+    checkTheme: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">): Promise<string[]> => themeUntilProblems(theme),
     checkArc: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorld(phases)), ...(await untilProblems(phases))],
     /** The game's names by kind, for the forms' selects and for a check of one name that saves nothing (#432). */
     lookup,

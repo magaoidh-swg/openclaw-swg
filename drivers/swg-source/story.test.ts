@@ -233,6 +233,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
     image: "swgnge-swg:test",
     logs: logFrames([{ ts: "2026-12-16T06:01:00.000000000Z", text: "Cluster swg is ready for players." }]),
     onExec(cmd): ExecReply | undefined {
+      // who is online, from the chat server's log, when a test asks for it (more.chatOnline): everyone in \`online\`
+      if (more.chatOnline === true && cmd[0] === "grep" && cmd.some((c) => c.includes("LOGINAVATAR"))) return { code: 0, stdout: online.map((n) => `2026-12-16 06:02:00,000 INFO LOGINAVATAR request received ${n}@SOE+SWG+swg\n`).join("") };
+      if (more.chatOnline === true && cmd[0] === "sqlite3") return { code: 0, stdout: "" };
       if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
         if (cmd[5] === "game enumerate") return { code: 0, stdout: `4, 280, 10.0.0.3, database\n${Object.entries(world.zones).map(([zone, pid]) => `${pid}, ${Number(pid) + 287}, 10.0.0.3, ${zone}\n`).join("")}` };
         const line = /^game (any|\d+) runScript gm\.gm_bridge (\w+) (.*)$/.exec(cmd[5] ?? "");
@@ -9068,6 +9071,201 @@ describe("bridge 9: the countdown bar (#396) and the war score read (#499)", () 
     expect(sentOf(calls)).toEqual([]);
     // the other ways of narrate are as before
     expect(await server.gm.narrate({ player: "kira", how: "box", title: "A note", text: "Meet me at the well." })).toContain("result:");
+  });
+});
+
+describe("the service's own countdown bar of a phase's last hour (#396)", () => {
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const bars = (calls: Array<{ method: string; params: Record<string, string>; target?: string }>) =>
+    calls.filter((c) => c.method === "timer_close" || (c.method === "narrate" && c.params.how === "timer")).map((c) => (c.method === "timer_close" ? `close ${c.params.player} ${c.params.page}` : `show ${c.params.player} ${c.params.seconds} elapsed=${c.params.elapsed} "${c.params.text}"`));
+  const event = (type: "login" | "logout", player: string) => {
+    const ev = { ts: new Date(tick).toISOString(), type, player, oid: "2", scene: "tatooine" };
+    return { ...ev, raw: JSON.stringify(ev) };
+  };
+  /** An arc of one day and a count, started now, with kira and vess in its ledger. tobin is online and is not. */
+  async function running(file: string, server: Awaited<ReturnType<typeof boot>>["server"]) {
+    const store = await sharedStore({ file }, {});
+    const draft = { kind: "arc", title: "The Pass", summary: "Hold the pass.", text: "Raiders push on the pass.", data: { phases: [{ title: "Hold the pass", text: "Hold it for a day.", days: 1, count: 6, counts: "raiders defeated" }, { title: "After", text: "The pass is quiet." }] } };
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(draft))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", new Date(tick).toISOString());
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+    const started = Date.parse((await store.getArcRun(id))?.phaseStarted ?? "");
+    for (const player of ["kira", "vess"]) await asPerson("operator", () => server.gm.arc({ action: "credit", arc: id, player, text: "held the pass" }));
+    return { store, id, started };
+  }
+
+  it("is off by default; on, it is shown once in the last hour to the ledger online, again at a login, and closed when the phase ends early", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-bar-")), "stories.db");
+    const online = ["kira", "tobin"];
+    const { server, calls, world } = await boot(file, online, false, { bridge9: true, chatOnline: true });
+    const { store, id, started } = await running(file, server);
+    tick = started + DAY - 30 * 60_000;
+    // the setting is off unless a person switches it on: nothing is shown
+    await server.gm.clock();
+    expect(bars(calls)).toEqual([]);
+    await store.setSetting("arcPhaseBar", "on", "operator", new Date(tick).toISOString());
+    await server.gm.clock();
+    // kira is in the ledger and online; tobin is online and not in it; vess is in it and offline
+    expect(bars(calls)).toEqual([expect.stringMatching(/^show kira 3600 elapsed=18\d\d "The Pass: Hold the pass ends in"$/)]);
+    const page = world.bar.get("kira") ?? "";
+    expect(page).not.toBe("");
+    expect([...server.gm.barsOpen().keys()]).toEqual(["kira"]);
+    // never shown twice: the next minutes send nothing
+    await server.gm.clock();
+    await server.gm.clock();
+    expect(bars(calls)).toHaveLength(1);
+    // the bar goes with a logout; at the login it is shown again with the time already gone
+    world.barGone = true;
+    await server.gm.gameEvents([event("logout", "kira")]);
+    expect(server.gm.barsOpen().has("kira")).toBe(false);
+    tick += 10 * 60_000;
+    await server.gm.gameEvents([event("login", "Kira")]);
+    expect(bars(calls).slice(1)).toEqual([expect.stringMatching(/^show kira 3600 elapsed=(24|25)\d\d "The Pass: Hold the pass ends in"$/)]);
+    // vess logs in during the hour: hers too
+    online.push("vess");
+    await server.gm.gameEvents([event("login", "vess")]);
+    expect(bars(calls).slice(2)).toEqual([expect.stringMatching(/^show vess 3600 elapsed=/)]);
+    // the phase ends early by its count: each open bar is closed at the next minute, by its page
+    const open = { kira: world.bar.get("kira"), vess: world.bar.get("vess") };
+    await server.gm.arc({ action: "count", arc: id, n: 6 });
+    await server.gm.clock();
+    expect(bars(calls).slice(3).sort()).toEqual([`close kira ${open.kira}`, `close vess ${open.vess}`]);
+    expect(server.gm.barsOpen().size).toBe(0);
+    expect(world.bar.size).toBe(0);
+    // the next phase has no days: no bar
+    await server.gm.clock();
+    expect(bars(calls)).toHaveLength(5);
+  });
+
+  it("is closed when the arc is cancelled and when the service stops gracefully, and the roles decide each show", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-bar-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira", "vess"], false, { bridge9: true, chatOnline: true });
+    const { store, id, started } = await running(file, server);
+    await store.setSetting("arcPhaseBar", "on", "operator", new Date(tick).toISOString());
+    // each show goes through the Game master's per-call decision as a turn the clock started about that character
+    const asked: string[] = [];
+    const gamemaster = roleNamed("gamemaster");
+    server.gm.onServiceCheck(async (tool, args, player) => {
+      asked.push(`${tool} ${String(args.how)} ${player}`);
+      if (player === "vess") return "a test's refusal for vess";
+      return gamemaster ? refusal(gamemaster, tool, args, undefined, undefined, false, { asker: player, asked: false }) : "no role";
+    });
+    tick = started + DAY - 20 * 60_000;
+    await server.gm.clock();
+    expect(asked.sort()).toEqual(["narrate timer kira", "narrate timer vess"]);
+    expect(bars(calls)).toEqual([expect.stringMatching(/^show kira 3600 /)]);
+    // a refused show is not asked again every minute
+    await server.gm.clock();
+    expect(asked).toHaveLength(2);
+    // the arc is cancelled: closed at the next minute
+    await asPerson("operator", () => server.gm.arc({ action: "cancel", arc: id, text: "a test" }));
+    await server.gm.clock();
+    expect(bars(calls).slice(1)).toEqual([expect.stringMatching(/^close kira \d+$/)]);
+    expect(world.bar.size).toBe(0);
+
+    // another arc in its last hour, and the service stops: its bars are closed beside the news, by the deadline
+    const second = await running(file, server);
+    tick = second.started + DAY - 5 * 60_000;
+    server.gm.onServiceCheck(async () => undefined);
+    await server.gm.clock();
+    expect(world.bar.size).toBe(2);
+    const lines: string[] = [];
+    await gracefulStop({ waitMs: 2000, clear: (signal, deadline) => server.gm.clearNews(signal, deadline), bars: (signal, deadline) => server.gm.closeBars(signal, deadline), close: () => undefined, log: (line) => void lines.push(line), exit: () => void lines.push("exit") });
+    expect(world.bar.size).toBe(0);
+    expect(lines.filter((l) => l.startsWith("countdown bar:")).sort()).toEqual([expect.stringMatching(/^countdown bar: kira: the bar of .* phase 1 is closed \(the service stops\)$/), expect.stringMatching(/^countdown bar: vess: the bar of .* phase 1 is closed \(the service stops\)$/)].sort());
+    expect(lines.at(-1)).toBe("exit");
+  });
+
+  it("an older bridge shows nothing and keeps nothing open", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-bar-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], false, { bridge8: true, chatOnline: true });
+    const { store, started } = await running(file, server);
+    await store.setSetting("arcPhaseBar", "on", "operator", new Date(tick).toISOString());
+    tick = started + DAY - 10 * 60_000;
+    await server.gm.clock();
+    expect(bars(calls)).toEqual([]);
+    expect(server.gm.barsOpen().size).toBe(0);
+  });
+});
+
+describe("who holds a war region, as a fact a phase and a theme read (#499)", () => {
+  const reads = (calls: Array<{ method: string; params: Record<string, string> }>) => calls.filter((c) => c.method === "world" && c.params.action === "gcw_status").map((c) => c.params.region);
+  async function arcOn(file: string, server: Awaited<ReturnType<typeof boot>>["server"], title: string, until: Record<string, unknown>, onFact?: string) {
+    const store = await sharedStore({ file }, {});
+    const outcomes = onFact ? [{ id: "taken", label: "The Empire took it" }, { id: "held", label: "The Rebels held" }] : undefined;
+    const draft = { kind: "arc", title, summary: "War.", text: "The front moves.", data: { ...(outcomes ? { outcomes } : {}), phases: [{ title: "The push", text: "Push.", until, ...(onFact ? { onFact, onTime: "held", days: 30 } : {}) }, ...(onFact ? [] : [{ title: "After", text: "Quiet." }])] } };
+    const saved = await server.gm.draft(draft);
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(id, saved).not.toBe("");
+    await store.setContentState(id, "approved", "operator", new Date(tick).toISOString());
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+    return { store, id };
+  }
+
+  it("a phase ends on it when true, waits when false or not known, and many phases cost one read a region", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-war-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], false, { bridge9: true });
+    // the made-up game: the Empire holds gcw_region_tatooine_9 at 62%; gcw_region_tatooine_1 has no score
+    const empire = await arcOn(file, server, "Bestine Falls", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial" });
+    const also = await arcOn(file, server, "Bestine Watch", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial", share: 60 });
+    const rebels = await arcOn(file, server, "Bestine Holds", { kind: "war", region: "gcw_region_tatooine_9", side: "rebel" });
+    const strong = await arcOn(file, server, "Bestine Crushed", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial", share: 70 });
+    const unknown = await arcOn(file, server, "The Empty Field", { kind: "war", region: "gcw_region_tatooine_1", side: "imperial" });
+    const phase = async (id: string) => (await empire.store.getArcRun(id))?.phase;
+    // the first minute asks; nothing moves on a fact that has not been read
+    await server.gm.clock();
+    await server.gm.clock();
+    expect([await phase(empire.id), await phase(also.id), await phase(rebels.id), await phase(strong.id), await phase(unknown.id)]).toEqual([1, 1, 0, 0, 0]);
+    // one read a region however many phases name it, and no second read inside five minutes
+    expect(reads(calls).sort()).toEqual(["gcw_region_tatooine_1", "gcw_region_tatooine_9"]);
+    await server.gm.clock();
+    expect(reads(calls)).toHaveLength(2);
+    // the log says what ended it, with the read's time; the others say why they wait
+    expect(await server.gm.arc({ action: "read", arc: empire.id })).toMatch(/the Empire holds gcw_region_tatooine_9 \(the war score read \d{4}-\d\d-\d\dT\d\d:\d\dZ\)/);
+    const list = await server.gm.arc({ action: "list" });
+    expect(list).toMatch(/until the Rebels hold gcw_region_tatooine_9 \(now: Imperial 62%, Rebel 38% \(read .* UTC\)\)/);
+    expect(list).toMatch(/until the Empire holds at least 70% of gcw_region_tatooine_9 \(now: Imperial 62%/);
+    expect(list).toContain("until the Empire holds gcw_region_tatooine_1 (now: the game holds no score for gcw_region_tatooine_1");
+    // five minutes on, each region is read once more
+    tick += 5 * 60_000 + 1;
+    await server.gm.clock();
+    expect(reads(calls)).toHaveLength(4);
+  });
+
+  it("the last phase branches on it, and an older bridge leaves every war fact not known", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-war-")), "stories.db");
+    const { server } = await boot(file, ["kira"], false, { bridge9: true });
+    const branch = await arcOn(file, server, "The Siege", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial" }, "taken");
+    await server.gm.clock();
+    await server.gm.clock();
+    const run = await branch.store.getArcRun(branch.id);
+    expect(run?.state).toBe("ended");
+    expect(run?.outcome).toBe("taken");
+
+    const old = join(mkdtempSync(join(tmpdir(), "swg-war-")), "stories.db");
+    const eight = await boot(old, ["kira"], false, { bridge8: true });
+    const waits = await arcOn(old, eight.server, "Bestine Falls", { kind: "war", region: "gcw_region_tatooine_9", side: "imperial" });
+    for (let i = 0; i < 3; i++) await eight.server.gm.clock();
+    expect((await waits.store.getArcRun(waits.id))?.phase).toBe(0);
+    expect(reads(eight.calls)).toEqual([]);
+    expect(await eight.server.gm.arc({ action: "list" })).toContain("until the Empire holds gcw_region_tatooine_9 (now: who holds gcw_region_tatooine_9 is not known yet");
+  }, 30_000);
+
+  it("a theme goes out of force on it, and is not in force while it is not known", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-war-")), "stories.db");
+    const { server } = await boot(file, ["kira"], false, { bridge9: true });
+    const store = await sharedStore({ file }, {});
+    const saved = await server.gm.draft({ kind: "theme", title: "Rebel Bestine", summary: "Rebel flags.", text: "Rebel flags hang in Bestine.", data: { schedule: { until: { kind: "war", region: "gcw_region_tatooine_9", side: "imperial" } } } });
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(id, saved).not.toBe("");
+    await store.setContentState(id, "approved", "operator", new Date(tick).toISOString());
+    const first = await server.gm.clock();
+    // not read yet: not known, so not in force
+    expect(first.themes.map((t) => t.text).join(" ")).not.toContain("came into force");
+    await server.gm.clock();
+    const situation = await server.gm.situation({ player: "kira" }).catch((e: unknown) => String(e));
+    expect(situation).not.toContain("Rebel flags hang in Bestine");
   });
 });
 

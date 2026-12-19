@@ -28,7 +28,7 @@ import {
   type RoleContext,
   type TurnOf,
 } from "../../packages/core/roles.js";
-import type { ToolGroup } from "../../packages/core/agent-tools.js";
+import { switchedOffRefusal, toolsMode, toolsOff, type ToolGroup } from "../../packages/core/agent-tools.js";
 import { changesSomething } from "./changes.js";
 import { CRATE_REFUSAL, isResourceCrate, RESOURCE_CRATE_FOLDER } from "../../packages/core/resources.js";
 import { PROP_TEMPLATE, PROP_TEMPLATE_PATTERN } from "./bridge.js";
@@ -592,6 +592,36 @@ export const BOOK: RoleBook = {
  */
 export function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, turn?: string | TurnOf, person?: string): Promise<string | undefined> {
   return refusalIn(BOOK, role, tool, args, ctx, signal, planned, turn, person);
+}
+
+/**
+ * The roles' decision for a call the service makes by itself about one character (the countdown bar of a phase's last
+ * hour, #396), as a call of a turn the clock started about them: the role's view's limits, so a tool a person switched
+ * off for the role is refused like any other call of it. `off`: why the role may make no call of that tool at all now
+ * (switched off, or the switches cannot be read), asked once before any character is looked at.
+ */
+export function serviceDecision(
+  base: McpOptions,
+  role: Role,
+  ctx: RoleContext = NO_CONTEXT,
+): { check: (tool: string, args: Record<string, unknown>, player: string, signal?: AbortSignal) => Promise<string | undefined>; off: (tool: string, signal?: AbortSignal) => Promise<string | undefined> } {
+  const view = roleOptions(base, role, ctx);
+  return {
+    check: async (tool, args, player, signal) => {
+      const by = { asker: player.toLowerCase(), asked: false };
+      return view.limits ? view.limits(tool, args, signal, by) : refusal(role, tool, args, ctx, signal, false, by);
+    },
+    off: async (tool) => {
+      if (!ctx.toolsOff) return undefined;
+      let listed: readonly string[];
+      try {
+        listed = await ctx.toolsOff(toolsMode(role));
+      } catch (e) {
+        return `which of the ${role.name} role's tools are switched off cannot be read now (${e instanceof Error ? e.message : String(e)})`;
+      }
+      return toolsOff(role, listed).includes(tool) ? switchedOffRefusal(tool) : undefined;
+    },
+  };
 }
 
 /** The server as one role sees it: its tools, its limits, its prompt, and a first line saying what it is. */

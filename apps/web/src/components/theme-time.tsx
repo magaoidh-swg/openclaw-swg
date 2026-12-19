@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { WriterMark } from "@/components/writer-mark";
 import { PlanetSelect } from "@/components/planet-picker";
+import { WarUntilFields } from "@/components/war-until";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,6 +16,7 @@ import { api, type ArcOutcome, type Content } from "@/lib/api";
 import { useLoad } from "@/lib/live";
 import { dataOf, detailsOf } from "@/lib/form-changes";
 import { problemOf, type FieldProblem } from "@/lib/lore-form";
+import type { WarRegion } from "@/lib/arc-form";
 import { followChoices, readSchedule, writeSchedule, type FollowForm, type ScheduleForm } from "@/lib/schedule";
 import { HEADLINE_MAX, headlineSet, headlinesOf, themeTimeLine, type HeadlineKey } from "@/lib/theme-time";
 
@@ -59,6 +61,10 @@ export function ThemeTime({
   const events = useLoad(() => api.get<Content[]>("content?kind=event"), []);
   const s = readSchedule(data);
   const set = (patch: Partial<ScheduleForm>) => onData(writeSchedule(data, { ...s, ...patch }));
+  // which fact of the game its until reads: the form holds the choice until a type or a region is picked (#499)
+  const [factKind, setFactKind] = useState<"resource" | "war">(s.until?.kind ?? "resource");
+  const fact = s.until?.kind ?? factKind;
+  const regions = useLoad(() => (fact === "war" ? api.warRegions().then((r) => r.regions, () => [] as WarRegion[]) : Promise.resolve([] as WarRegion[])), [fact]);
   const others = (arcs.data ?? []).filter((a) => a.state !== "archived");
   const titles = useMemo(() => new Map([...(arcs.data ?? []), ...(events.data ?? [])].map((c) => [c.id, c.title])), [arcs.data, events.data]);
   // the form edits the first arc it follows; more, set by the Writer, are kept as they are and said in the sentence
@@ -180,13 +186,46 @@ export function ThemeTime({
         ) : null}
       </div>
       <Row>
-        <Words>Until the resource</Words>
-        <Input aria-label="Until the resource type" className="w-40" placeholder="Oxaxis" value={s.until?.type ?? ""} onChange={(e) => set({ until: { ...s.until, type: e.target.value.trim() } })} />
-        <Words>is gone from</Words>
-        <PlanetSelect label="Until the resource: its planet" className="w-44" none="every planet" value={s.until?.planet} disabled={!s.until?.type} onChange={(planet) => set({ until: { ...s.until, planet } })} />
-        <Words>or has</Words>
-        <Input aria-label="Until the resource: days left" className="w-20" type="number" min={1} max={21} placeholder="-" disabled={!s.until?.type} value={s.until?.days ?? ""} onChange={(e) => set({ until: { ...s.until, days: num(e.target.value) } })} />
-        <Words>days left or fewer (empty: gone). A fact of the game, read from the resource report: with no reading, the theme is not in force.</Words>
+        <Words>Until</Words>
+        <Select
+          value={fact}
+          onValueChange={(v) => {
+            setFactKind(v as "resource" | "war");
+            if (s.until && s.until.kind !== v) set({ until: undefined });
+          }}
+        >
+          <SelectTrigger className="w-56" aria-label="Until: the fact of the game">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="resource">the resource</SelectItem>
+            <SelectItem value="war">who holds a war region says</SelectItem>
+          </SelectContent>
+        </Select>
+        {fact === "war" ? (
+          <>
+            <WarUntilFields
+              label={(what) => `Until the war: ${what}`}
+              regions={regions.data ?? []}
+              value={{ ...(s.until?.region ? { region: s.until.region } : {}), ...(s.until?.side ? { side: s.until.side } : {}), ...(s.until?.share !== undefined ? { share: s.until.share } : {}) }}
+              invalid={(what) => wrong(`theme-until-${what}`)}
+              onChange={(patch) => set({ until: { ...s.until, kind: "war", ...patch } })}
+            />
+            <Why of={problemOf(problems, "theme-until-region")} />
+            <Why of={problemOf(problems, "theme-until-side")} />
+            <Why of={problemOf(problems, "theme-until-share")} />
+            <Words>A fact of the game, read from the war score every few minutes: while it cannot be read, the theme is not in force.</Words>
+          </>
+        ) : (
+          <>
+            <Input aria-label="Until the resource type" className="w-40" placeholder="Oxaxis" value={s.until?.type ?? ""} onChange={(e) => set({ until: { ...s.until, kind: "resource", type: e.target.value.trim() } })} />
+            <Words>is gone from</Words>
+            <PlanetSelect label="Until the resource: its planet" className="w-44" none="every planet" value={s.until?.planet} disabled={!s.until?.type} onChange={(planet) => set({ until: { ...s.until, planet } })} />
+            <Words>or has</Words>
+            <Input aria-label="Until the resource: days left" className="w-20" type="number" min={1} max={21} placeholder="-" disabled={!s.until?.type} value={s.until?.days ?? ""} onChange={(e) => set({ until: { ...s.until, days: num(e.target.value) } })} />
+            <Words>days left or fewer (empty: gone). A fact of the game, read from the resource report: with no reading, the theme is not in force.</Words>
+          </>
+        )}
       </Row>
       <p className="max-w-2xl text-xs text-muted-foreground" aria-label="What its time will do">
         {themeTimeLine({ data, starts, ends }, titles)}

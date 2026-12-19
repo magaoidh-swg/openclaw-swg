@@ -14,7 +14,7 @@
  */
 import { ARC_AUDIENCE_MAX, ARC_COUNT_BY, ARC_COUNT_MAX, ARC_COUNTS_MAX, ARC_OUTCOME_ID, ARC_OUTCOME_LABEL_MAX, ARC_OUTCOMES_MAX, ARC_OUTCOMES_MIN, ARC_PHASE_DAYS_MAX, ARC_PHASE_STORIES_MAX, ARC_PHASE_TEXT_MAX, ARC_PHASE_TITLE_MAX, ARC_PHASES_MAX, ARC_REWARD_COUNT_MAX, ARC_REWARD_KINDS, ARC_REWARD_NAME, ARC_REWARDS_MAX, RESOURCE_PLANET, RESOURCE_TYPE } from "./arc.js";
 import { ATTENDANCE_MINUTES_DEFAULT, ATTENDANCE_MINUTES_MAX, ATTENDANCE_WORD, EVENT_REWARD_COUNT_MAX } from "./attendance.js";
-import { RESOURCE_DAYS_MAX } from "./conditions.js";
+import { RESOURCE_DAYS_MAX, WAR_SHARE_MIN, WAR_SIDES } from "./conditions.js";
 import { CONTENT_DATA_MAX } from "./content.js";
 import { HOLIDAY_NAMES } from "./holidays.js";
 import { KIND_DATA_FIELDS } from "./kind-fields.js";
@@ -47,6 +47,8 @@ export const CONTENT_FORM = {
     phaseStories: ARC_PHASE_STORIES_MAX,
     rewardCount: ARC_REWARD_COUNT_MAX,
     untilDays: RESOURCE_DAYS_MAX,
+    /** The least share of a war region's score a war rule may name, in percent (#499). */
+    warShareMin: WAR_SHARE_MIN,
     outcomesMin: ARC_OUTCOMES_MIN,
     outcomesMax: ARC_OUTCOMES_MAX,
     outcomeLabel: ARC_OUTCOME_LABEL_MAX,
@@ -238,6 +240,29 @@ export function worldChangeSchema(): Json {
   };
 }
 
+/**
+ * A fact of the game an `until` names (packages/core/arc.ts, checkUntil): kind resource takes type, planet and days; kind
+ * war takes region, side and share (#499). One flat object, so every model's tool schema takes it; the service refuses
+ * a field of the other kind.
+ */
+function untilSchema(what: string): Json {
+  return {
+    type: "object",
+    description: `${what}: kind resource, a resource type is gone or has days left or fewer (type, planet, days); kind war, a side holds a war region (region, side, share).`,
+    required: ["kind"],
+    additionalProperties: false,
+    properties: {
+      kind: { type: "string", enum: ["resource", "war"] },
+      type: name(S.resourceType, "resource: the resource type's name as the resource report gives it, such as Oxaxis."),
+      planet: name(S.resourcePlanet, "resource: gone from this planet; left out, from every planet."),
+      days: whole(1, L.untilDays, "resource: days left or fewer; left out, gone."),
+      region: name(S.region, "war: the war region as the game's score names it, such as gcw_region_tatooine_9."),
+      side: { type: "string", enum: [...WAR_SIDES], description: "war: the side that holds it." },
+      share: whole(L.warShareMin, 100, "war: the least share of the region's score, in percent; left out, more than half."),
+    },
+  };
+}
+
 /** One phase of an arc. */
 export function phaseSchema(): Json {
   const outcome = (when: string): Json => name(S.outcomeId, `The last phase only: the id of the outcome the arc ends with when the phase ends on ${when}.`);
@@ -253,18 +278,7 @@ export function phaseSchema(): Json {
       counts: line(L.counts, `What is counted, in a few words: up to ${L.counts} characters.`),
       atLeastDays: { type: "number", exclusiveMinimum: 0, maximum: L.phaseDays, description: "With count: the phase does not end on its count before that many days. Never more than days." },
       rewards: { type: "array", maxItems: L.rewards, description: "Paid to everyone in the phase's ledger when it ends.", items: rewardSchema() },
-      until: {
-        type: "object",
-        description: "Ends the phase on a fact of the game: a resource type is gone, or has days left or fewer.",
-        required: ["kind", "type"],
-        additionalProperties: false,
-        properties: {
-          kind: { type: "string", enum: ["resource"] },
-          type: name(S.resourceType, "The resource type's name as the resource report gives it, such as Oxaxis."),
-          planet: name(S.resourcePlanet, "Gone from this planet; left out, from every planet."),
-          days: whole(1, L.untilDays, "Days left or fewer; left out, gone."),
-        },
-      },
+      until: untilSchema("Ends the phase on a fact of the game"),
       world: { type: "array", maxItems: L.worldChanges, description: "What the phase puts into the world while it runs.", items: worldChangeSchema() },
       stories: {
         type: "array",
@@ -309,18 +323,7 @@ export function scheduleSchema(): Json {
       notWith: { type: "array", maxItems: L.scheduleNotWith, description: "Arcs it does not run with.", items: id },
       during: name(S.contentId, "The id of an event of the lore. An arc: it may start only while that event is in force. A theme: in force exactly while that event is."),
       with: name(S.contentId, "A theme: the id of an arc of the lore; the theme is in force while that arc runs."),
-      until: {
-        type: "object",
-        description: "A theme: out of force when this fact of the game is true: a resource type is gone, or has days left or fewer.",
-        required: ["kind", "type"],
-        additionalProperties: false,
-        properties: {
-          kind: { type: "string", enum: ["resource"] },
-          type: name(S.resourceType, "The resource type's name as the resource report gives it, such as Oxaxis."),
-          planet: name(S.resourcePlanet, "Gone from this planet; left out, from every planet."),
-          days: whole(1, L.untilDays, "Days left or fewer; left out, gone."),
-        },
-      },
+      until: untilSchema("A theme: out of force when this fact of the game is true"),
       endsWithEvent: { type: "boolean", description: "It ends when that event ends. Needs during." },
       hold: { type: "object", required: ["playersBelow"], additionalProperties: false, description: "It stands still while few are online.", properties: { playersBelow: whole(1, L.schedulePlayers, "Fewer characters online than this."), minutes: whole(0, L.scheduleMinutes, "For that long.") } },
       repeat: { type: "string", enum: ["yearly"], description: "Every year. A server event and a theme: the window (starts to ends, both needed, shorter than a year) comes back each year by itself, and the entry is never ended. An arc: when it is over, next year's draft is written for a person to approve." },

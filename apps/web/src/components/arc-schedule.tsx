@@ -39,7 +39,7 @@ export function ScheduleSettings() {
     on: Boolean(v?.actions),
   });
   if (!v) return view.error ? <p className="text-sm text-muted-foreground">The schedule's settings cannot be read: {view.error}</p> : null;
-  async function save(change: { on?: boolean; atOnce?: number }, done: string) {
+  async function save(change: { on?: boolean; atOnce?: number; bar?: boolean }, done: string) {
     setBusy(true);
     try {
       await api.saveSchedule(change);
@@ -76,6 +76,21 @@ export function ScheduleSettings() {
             Arcs start and end by their schedules
             <span className="block text-muted-foreground">
               When it is switched off, arcs on the roadmap wait and none expires by its date; running arcs keep their phases. {v.onBy ? `Last changed by ${v.onBy}, ${when(v.onSince ?? "")}.` : "It is on unless someone switches it off here."}
+            </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input
+            className="mt-1"
+            type="checkbox"
+            checked={v.bar}
+            disabled={busy || !v.actions}
+            onChange={(e) => void save({ bar: e.target.checked }, e.target.checked ? "A phase's last hour shows the game's countdown bar to the characters of its ledger who are online" : "No countdown bar is shown for a phase's end; any that is up is closed within a minute")}
+          />
+          <span>
+            The countdown bar in a phase&apos;s last hour
+            <span className="block text-muted-foreground">
+              In the last hour of a phase that ends after its days, the characters of its ledger who are online see the game&apos;s countdown bar: the phase&apos;s title and the seconds left. A character who logs in during that hour sees it with the time already gone; it is closed when the phase ends sooner (by its count, its fact, an advance or a cancel) and when this service stops, and after a restart for a phase that ended while it was down. Not shown while the Game master&apos;s narrate is switched off in Rules. Nobody outside the phase&apos;s ledger sees it. Off unless someone switches it on here.
             </span>
           </span>
         </label>

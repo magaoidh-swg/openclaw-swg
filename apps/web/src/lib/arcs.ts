@@ -82,6 +82,38 @@ export interface Until {
   days?: number;
 }
 
+/** A phase's or a theme's until on the war (#499): a side holds a war region, by more than half or by a least share. */
+export interface WarUntil {
+  kind: "war";
+  region: string;
+  side: "imperial" | "rebel";
+  share?: number;
+}
+
+/**
+ * The war until a phase's fields make: none without a region. The share is kept as typed, never moved into its range:
+ * the form says what is wrong with one outside 51 to 100 (lib/arc-form.ts, warRuleProblems) and holds Save.
+ */
+export function warUntilFrom(region: string | undefined, side: "imperial" | "rebel" | undefined, share: number | undefined): WarUntil | undefined {
+  const r = region?.trim();
+  if (!r) return undefined;
+  const out: WarUntil = { kind: "war", region: r, side: side ?? "imperial" };
+  if (share !== undefined && Number.isFinite(share)) out.share = share;
+  return out;
+}
+
+/** Any until, in the words the service uses (packages/core/conditions.ts, sentence): "the Empire holds Tatooine Bestine (gcw_region_tatooine_9)". `region` words a region's id. */
+export function untilWords(u: Until | WarUntil | { kind?: string; type?: string; planet?: string; days?: number; region?: string; side?: string; share?: number } | undefined, region: (name: string) => string = (n) => n): string | undefined {
+  if (!u) return undefined;
+  if (u.kind === "war") {
+    if (!u.region) return undefined;
+    const who = u.side === "rebel" ? "the Rebels hold" : "the Empire holds";
+    return u.share !== undefined ? `${who} at least ${u.share}% of ${region(u.region)}` : `${who} ${region(u.region)}`;
+  }
+  if (!("type" in u) || !u.type) return undefined;
+  return `${u.type} ${u.days !== undefined ? `has ${u.days} day(s) left or fewer` : "is gone"}${u.planet ? ` on ${u.planet}` : ""}`;
+}
+
 /** The until a phase's fields make: none without a type; days only for "has days left". */
 export function untilFrom(type: string, how: "gone" | "days", days: number | undefined, planet: string): Until | undefined {
   const t = type.trim();
