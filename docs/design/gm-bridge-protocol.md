@@ -1071,12 +1071,56 @@ game any runScript gm.gm_bridge handback id=<id>&player=<name>[&from=<n>]
    seconds nothing the bridge placed stands. Or the service stops and the lease runs out by
    itself: the same, from the end of the `ttl` the service last sent (up to 15 minutes with the
    service's rhythm). The exceptions are those of [the bound](#lease-the-services-lease-on-a-game-server-bridge-10).
-2. The news edition ends at its `ttl`; the service sets the weather back and clears the login
-   message (`motd action=clear`) when it set it.
+2. The news edition ends at its `ttl`. At an explicit off the service gives back what the lease
+   does not take: each weather it set is set back to the `was` the game answered (one whose `was`
+   it does not know is left, and said), each war score it moved gets the same points for the other
+   side, and the login message it set is cleared (`motd action=clear`). It says what it could not
+   give back, in the answer and on the Setup page, and sets them again only when it is switched on.
 3. `handback` on each character the service touched lists what is left: `act action=vulnerable`,
    `chronicle action=abandon`, `waypoint action=remove`. `handback` with no player shows the login
    message.
 4. Then the bridge can be taken out of the game ([bridge/README.md](../../bridge/README.md#take-it-out)).
+
+### What the service promises (bridge 10)
+
+The game's side is above. The service built for bridge 10 (`drivers/swg-source`) keeps these:
+
+- **Bridge 10 only.** On a game whose `hello` says an older bridge, every send but `hello`,
+  `ping` and `whois` is refused before it goes out, with one sentence: `this service speaks GM
+  bridge 10; the game runs bridge <n>: install the bridge release gm-bridge-10, compile, and
+  restart the game. Nothing was sent`. `hello`, `status`, `--bridge-check` and the pages still say
+  what the game runs.
+- **Off is a latch, set before any other shutdown work.** Once it is set no renewal starts. The
+  `off` to each process is sent after that process's renewal in flight has ended, inside one
+  deadline. When `game enumerate` does not answer within 2 seconds, or fails, the `off` goes to the
+  processes last known, and the answer says so. The answer names apart the processes that confirmed
+  `lease=0`, those that refused and those that did not answer.
+- **Fail closed.** When the switch cannot be read from the store, the service treats the game
+  master as off: it renews nothing, and says so in its log and on the overview.
+- **A renewal only for the lease's own refusal.** Only the exact refusals above, of `world place`
+  and `lair place` (the reply), `scene`, `prop` and `spawn` (the result) and `interest add` (the
+  result), renew the lease: on the process that refused (a placement on a planet), or, for a player
+  verb, whose process the result does not name, on each process that holds no lease. One renewal
+  at a time for each process, not again within 15 seconds; the call is sent once more, and a second
+  refusal is said plainly. Any other refusal is said as the game wrote it.
+- **An interest event counts only for the registration the game confirmed.** Each `add` carries a
+  new revision at the end of `run`. The service keeps the add it sent apart from the one the game's
+  result confirmed, and moves a story only on an event whose player, `key`, `run` (with that
+  revision), `kind` and subject are the confirmed one's. It consumes the registration only after
+  that check; any other event (from before a re-login, of a wrong kind or subject, of an unknown
+  key) is dropped and logged. Adds for one player go one at a time. An add with no confirmed result
+  is tried again when a process holds the lease again and by the clock; at a story's close every key
+  that may be live (confirmed or in flight) is cleared.
+- **What a notice reveals.** A story's log says only the fact its step waits for. A story with a
+  notice step is read in a player's turn by its own player only, and one started on a named player
+  from outside a turn waits for a person.
+- **A `held` scene event is shown, never acted on.** It is display-only: it moves no story and
+  starts no turn.
+- **An effect touches everyone.** `effect` is classed as a change for every player who sees it,
+  at a player as at a place, in every turn.
+- **`handback` says "nothing is left" only for a whole read** (`from=0`, `more=0`); a page says
+  what it read, and that the rest is not read.
+- **The NewsNet edition is sent again when its `stamp` changes**, even with the same words.
 
 ### `eval`
 
@@ -1140,9 +1184,10 @@ bridge 9 sends no `lease` and its attack reactions carry no `only`, which bridge
 1. **The service first**, a release that renews the lease on every game server process (each pid
    of `game enumerate`, and a new one as it appears), sends `only` with every attack reaction, and
    has the bridge 10 entries of `BRIDGE_SINCE` and `BRIDGE_ANSWERS_SINCE`. That service speaks
-   bridge 10 only: it is not written to run on bridge 9. Beside the bridge 9 game for the minutes
-   until the game image follows, it sends no `lease` (only a game whose `hello` lists the verb is
-   leased), and its pages, `status` and `--bridge-check` say the game must run bridge 10.
+   bridge 10 only. Beside the bridge 9 game for the minutes until the game image follows, it sends
+   nothing but `hello`, `ping` and `whois` (every other send is refused with one sentence, [the
+   service's promises](#what-the-service-promises-bridge-10)), and its pages, `status` and
+   `--bridge-check` say the game must run bridge 10.
 2. **Then the game image** with bridge 10, in the same pass.
 
 Never the game image before the service.
@@ -1150,12 +1195,15 @@ Never the game image before the service.
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above
 in code (`BRIDGE_SINCE` in `drivers/swg-source/hello.ts`): the version that first had each verb.
-Before a call that needs a verb the game's own list lacks, it refuses with one sentence that names
-both versions and sends nothing:
+On a game older than bridge 10 it refuses every call but `hello`, `ping` and `whois` with one
+sentence and sends nothing:
 
 ```text
-this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts
+this service speaks GM bridge 10; the game runs bridge 1: install the bridge release gm-bridge-10, compile, and restart the game
 ```
+
+On bridge 10, a call that needs a verb the game's own list lacks (scripts changed by hand) is
+refused before it is sent, naming the verb and the bridge that has it.
 
 `status` and the Now page of the web application show the bridge and what the game lacks. A game
 that is not up is not judged: the call says that the game is stopped.

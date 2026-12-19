@@ -868,5 +868,11 @@ describe("what the bridge left (#540)", () => {
     expect(next.player?.more).toBe(false);
     const clean = parseHandbackPlayer("handback Kira: scripts=none objvars=none items=none from=0 looked=12 more=0");
     expect(clean && handbackPlayerLines(clean)).toEqual(["Kira: none of the bridge's scripts is attached; none of the bridge's objvars is set", "  objects 1 to 12 of the inventory and datapad: none carries the bridge's scripts or objvars", "Nothing of the bridge is left on this character."]);
+    // a page that is not the whole read never says nothing is left: a later page, or a first page with more after it
+    const later = parseHandbackPlayer("handback Kira: scripts=none objvars=none items=none from=25 looked=12 more=0");
+    expect(later && handbackPlayerLines(later).at(-1)).toBe("Nothing of the bridge is on this character, nor on objects 26 to 37 of their inventory and datapad (this page). The objects before this page were not read by this call: read every page before saying nothing is left.");
+    const firstOfMany = parseHandbackPlayer("handback Kira: scripts=none objvars=none items=none from=0 looked=25 more=1");
+    expect(firstOfMany && handbackPlayerLines(firstOfMany).at(-1)).toBe("Nothing of the bridge is on this character, nor on objects 1 to 25 of their inventory and datapad (this page). The next page is not read yet: read every page before saying nothing is left.");
+    for (const page of [later, firstOfMany]) expect(page && handbackPlayerLines(page).join("\n")).not.toContain("Nothing of the bridge is left");
   });
 });

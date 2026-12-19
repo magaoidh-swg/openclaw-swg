@@ -4026,6 +4026,32 @@ describe("approvals: a risky action waits for a person", () => {
         expect(s.sent("chronicle").filter((c) => c.params.action === "abandon")).toHaveLength(1);
       });
 
+      it("a story with a notice step watches its player: started on a named player from outside a turn it waits for a person, and only its own player's turn reads it (#556, #558)", async () => {
+        const s = await service(undefined, { bridge10: true, bridge9: true });
+        await s.server.lease.round();
+        const notice = { kind: "notice", title: "Hear the herald", text: "Hear the herald out in Theed.", notice: "task", quest: "quest/naboo_theed_herald", task: 2 };
+        const herald = await approved(s.store, "the-herald-0001", [notice, call]);
+        // from outside a turn, on a named player: a person decides
+        const outside = await s.agent("story", { action: "start", plan: herald, player: "kira" }, "gamemaster");
+        expect(outside.text).toMatch(/^waiting for approval \d+/);
+        expect(outside.text).toContain("story action=start acts on kira, and it came from outside a turn of the game or of a player's tell");
+        expect(await s.server.gm.storyRuns()).toEqual([]);
+        // the same story without the notice step is not held for that
+        const plain = await approved(s.store, "the-letter-0003", [call]);
+        const letter = /as story (\S+):/.exec((await s.agent("story", { action: "start", plan: plain, player: "kira" }, "gamemaster")).text)?.[1] ?? "";
+        expect(letter).not.toBe("");
+        // kira's own turn starts it
+        const mine = await s.agent("story", { action: "start", plan: herald, player: "kira" }, "gamemaster", "kira");
+        const run = /as story (\S+):/.exec(mine.text)?.[1] ?? "";
+        expect(run).not.toBe("");
+        // read in kira's turn, by a person's key, and not in tobin's turn
+        expect((await s.agent("story", { action: "read", story: run }, "gamemaster", "kira")).text).toContain(`story ${run} (open) for kira`);
+        expect((await s.agent("story", { action: "read", story: run })).text).toContain(`story ${run} (open) for kira`);
+        expect((await s.agent("story", { action: "read", story: run }, "gamemaster", "tobin")).text).toBe(`error: story ${run} is kira's and watches what the game notices about them (a notice step): in a turn about tobin, only tobin's own such story is read`);
+        // a story without a notice step reads as before in another player's turn
+        expect((await s.agent("story", { action: "read", story: letter }, "gamemaster", "tobin")).text).toContain(`story ${letter} (open) for kira`);
+      });
+
       it("an actor acts on the character its scene was placed for, and one no scene placed is refused", async () => {
         const s = await service(undefined, nobody);
         const w = await s.woken("kira");
@@ -4418,6 +4444,20 @@ describe("approvals: a risky action waits for a person", () => {
         const theirs = await started(held, await approved(held.store, "the-letter-0109", [call]), "kira");
         expect((await held.agent("story", { action: "restage", story: theirs }, "gamemaster", "kira")).text).toContain("gives nothing because it was asked");
         expect(s.sent("chronicle").filter((c) => c.params.action === "advance")).toHaveLength(advances);
+      });
+
+      it("S6: a restage of an open notice step is held as an advance: a restage asks the game for the fact again, and the game completes the step if it holds already (#556)", async () => {
+        const notice = { kind: "notice", title: "Hear the herald", text: "Hear the herald out in Theed.", notice: "task", quest: "quest/naboo_theed_herald", task: 2 };
+        const held = await service(undefined, { ruleset: "custom", rules: { ...CUSTOM_BASE, askedGifts: "never" }, bridge10: true, bridge9: true });
+        await held.server.lease.round();
+        const run = await started(held, await approved(held.store, "the-herald-0111", [notice, call]), "kira");
+        expect(run).not.toBe("");
+        const adds = held.sent("interest").filter((c) => c.params.action === "add").length;
+        expect((await held.agent("story", { action: "restage", story: run }, "gamemaster", "kira")).text).toContain("gives nothing because it was asked");
+        const { turn } = await held.store.queueTurn({ kind: "story", name: "Holocron", mode: "gamemaster", player: "kira", lane: "holocron:kira", text: "x", about: `story ${run}`, asked: false }, new Date(tick).toISOString());
+        expect((await held.agent("story", { action: "restage", story: run }, "gamemaster", "kira", false, turn.n)).text).toMatch(/^error: story action=restage is a request a player makes for a character, and this turn was started by the game about kira/);
+        expect(held.sent("interest").filter((c) => c.params.action === "add")).toHaveLength(adds);
+        expect(held.sent("chronicle").filter((c) => c.params.action === "advance")).toEqual([]);
       });
 
       it("S9: a story closed while the game cannot take its quest out says so, takes it out at the next login, and pays nothing more for it", async () => {
@@ -6767,6 +6807,10 @@ describe("the bridge says what it is", () => {
     expect(await server.status()).toContain(`  bridge: bridge 1, protocol 2, ${BRIDGE_ONE.length} verbs, eval on; not in this game: a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change; a lair, the game's own hunting ground, held as a world change; the countdown bar (narrate how=timer and how=timer_close); the lease that keeps the game observing players and keeping what the game master placed; a story step that waits for something the game notices (a quest step, a group, a collection); an effect from the game's storyteller table, at a place or at a player; the list of what the bridge left that the game keeps (handback) (bridge 10 has them: update the game's scripts)\n`);
     // no lease is sent to a game whose bridge has none, and status says so plainly (#539)
     expect(await server.status()).toContain("  lease: the game runs bridge 1, which has no lease: this service speaks GM bridge 10 (install the bridge release gm-bridge-10, compile, and restart the game)\n");
+    expect(hellos()).toBe(1);
+    // a gameplay send is refused before it goes out, in one sentence; hello, status and the bridge check above still work
+    await expect(server.gm.tell("kira", "The well is dry.")).rejects.toThrow("this service speaks GM bridge 10; the game runs bridge 1: install the bridge release gm-bridge-10, compile, and restart the game. Nothing was sent");
+    expect(calls.filter((c) => c.method === "tell")).toEqual([]);
     expect(hellos()).toBe(1);
     // the game restarted, perhaps from a new image with other scripts: it is asked again
     cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
@@ -9650,6 +9694,53 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
     expect(leaseCalls(calls).filter((c) => c.endsWith("renew ttl=900"))).toHaveLength(4);
   });
 
+  it("switched off, the weather, the war score and the login message this service set are given back; a look sets none again while off; on sets them again (#539)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-giveback-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], false, TEN);
+    const store = await sharedStore({ file }, {});
+    await server.lease.round();
+    const weather = () => calls.filter((c) => c.method === "weather" && c.params.action === "set").map((c) => `${c.target} ${c.params.weather}`);
+    const war = () => calls.filter((c) => c.method === "world" && c.params.action === "gcw").map((c) => `${c.params.side} ${c.params.points}`);
+    world.weather.set("13", "mild");
+    world.weather.set("10", "mild");
+    const storm = /world change (w-[a-z0-9]{8})/.exec(await asPerson("operator", () => server.gm.world({ action: "place", kind: "weather", planet: "tatooine", weather: "heavy" })))?.[1] ?? "";
+    const rain = /world change (w-[a-z0-9]{8})/.exec(await asPerson("operator", () => server.gm.world({ action: "place", kind: "weather", planet: "naboo", weather: "severe" })))?.[1] ?? "";
+    const lean = /world change (w-[a-z0-9]{8})/.exec(await asPerson("operator", () => server.gm.world({ action: "place", kind: "gcw", region: "gcw_region_tatooine_10", side: "imperial", points: 300 })))?.[1] ?? "";
+    expect(await asPerson("operator", () => server.gm.news({ action: "login_set", text: "The harvest fair opens in Theed tonight." }))).toContain("the login message is set");
+    // what the game said was on naboo before is lost: that one is left as it is, and said
+    await store.kvSet(`weather-was:${rain}`, "");
+    expect(weather()).toEqual(["13 heavy", "10 severe"]);
+    expect(war()).toEqual(["imperial 300"]);
+
+    const off = await server.gm.setLease(false, "a quiet evening", "operator");
+    expect(weather()).toEqual(["13 heavy", "10 severe", "13 mild"]);
+    expect(war()).toEqual(["imperial 300", "rebel 300"]);
+    expect(world.motd).toBeUndefined();
+    expect(off?.giveBack?.done).toEqual([
+      `${storm} (heavy weather on tatooine): the weather is set back`,
+      `${lean} (300 war points for the Empire in gcw_region_tatooine_10): the same points given to the other side`,
+      'the login message this service set ("The harvest fair opens in Theed tonight.") is cleared; it is set again when the game master is switched on',
+    ]);
+    expect(off?.giveBack?.notDone).toEqual([`${rain} (severe weather on naboo): the weather before it is not known, so it is left as it is`]);
+    // the world's look sets nothing again while the game master is off; the login switch sets nothing either
+    expect(await server.gm.syncWorld()).toEqual([]);
+    world.zones.tatooine = "23";
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(weather()).toHaveLength(3);
+    expect(war()).toHaveLength(2);
+    // the Setup page reads what was and was not given back after a restart of the service too
+    expect((await server.gm.leaseView())?.giveBack?.notDone).toHaveLength(1);
+
+    // on: the lease again, and what was given back set again by the next look; the login message set again
+    await server.gm.setLease(true, undefined, "operator");
+    await server.gm.syncWorld();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(weather().slice(3)).toEqual(["23 heavy"]);
+    expect(war().slice(2)).toEqual(["imperial 300"]);
+    expect(world.motd).toBe("The harvest fair opens in Theed tonight.");
+    expect(await server.gm.world({ action: "list" })).toContain(`${storm}  in the game`);
+  });
+
   it("the stop switch gives the lease up too, and says so", async () => {
     const { server, calls, ten } = await boot(undefined, ["kira"], false, TEN);
     await server.lease.round();
@@ -9710,11 +9801,25 @@ describe("bridge 10: the lease, interests, effects, what the bridge left", () =>
     expect(calls.length).toBe(before);
   });
 
-  it("a planet's edition carries the newest headline's id as the stamp the NewsNet call-out needs (#395)", async () => {
-    const { server, calls } = await boot(undefined, ["kira"], false, TEN);
+  it("a planet's edition carries the newest headline's id as the stamp the NewsNet call-out needs, and a new stamp is sent again (#395)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-stamp-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], false, TEN);
     const id = /headline (\S+) is published/.exec(await asPerson("operator", () => server.gm.news({ action: "add", planet: "naboo", text: "The fair opens in Theed." })))?.[1] ?? "";
     await server.gm.syncNews();
     expect(calls.find((c) => c.method === "news" && c.params.action === "set")?.params).toMatchObject({ scene: "naboo", stamp: id });
+    // the same words again under a new headline, put in the store with no look of its own: the edition reads the same,
+    // and is sent again for its new stamp; looked at again, nothing more is sent
+    const sets = () => calls.filter((c) => c.method === "news" && c.params.action === "set" && c.params.scene === "naboo").map((c) => c.params.stamp);
+    await server.gm.syncNews();
+    expect(sets()).toEqual([id]);
+    const store = await sharedStore({ file }, {});
+    const at = new Date().toISOString();
+    await store.updateNews(id, { state: "removed" }, at);
+    await store.addNews({ id: "n-again000", text: "The fair opens in Theed.", planet: "naboo", sourceKind: "agent", sourceId: "", expires: "2099-01-01T00:00:00.000Z" }, at);
+    await server.gm.syncNews();
+    expect(sets()).toEqual([id, "n-again000"]);
+    await server.gm.syncNews();
+    expect(sets()).toEqual([id, "n-again000"]);
   });
 
   it("plays one of the game's effects at a player or a place, and lists them from the game's table (#542)", async () => {

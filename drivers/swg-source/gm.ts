@@ -2719,7 +2719,8 @@ export function createGm(given: GmDeps) {
           ...(!named && typeof written.for === "string" && written.for.trim() ? { for: written.for.trim().toLowerCase() } : {}),
           ...(Array.isArray(written.quests) && fightsIn(written) ? { stages: true } : {}),
           ...(pays ? { gives: "earned" as const } : {}),
-          ...(notices ? { existing: true } : {}),
+          // the character it watches is the one it is started on: said, so the person who decides reads whom
+          ...(notices ? { existing: true, ...(named ? { for: String(p.player).trim().toLowerCase() } : {}) } : {}),
         };
       }
       if (tool === "story" && (p.action === "restage" || p.action === "close")) {
