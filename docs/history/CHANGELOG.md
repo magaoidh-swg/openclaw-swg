@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Native conversation and theater studies** (#397, #398). The [conversation study](../proposals/actor-conversation.md) traces custom lines and answer labels through stock prose. The [theater study](../proposals/theater-set-pieces.md) specifies the placement and cleanup checks needed to offer a stock set piece.
+
 - **Writer draft intent and shared conversations** (#576). The composer in the Writers' room sends an
   explicit write action. The panel uses read tools and the page tools defined by the service. A second tab
   gets a conflict while the Writer is working on the conversation in the first tab. The tab
