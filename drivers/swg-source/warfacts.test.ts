@@ -2,7 +2,7 @@
 // regions a condition asked about, a failed read tried again sooner, an old answer not known, and the bridge's answer
 // read as the protocol words it.
 import { describe, expect, it } from "vitest";
-import { bridgeWarReader, createWarFacts, WAR_READ_MS, WAR_RETRY_MS, WAR_STALE_MS, WAR_WANT_MS, warUntilProblems } from "./warfacts.ts";
+import { bridgeWarReader, createWarFacts, WAR_READ_MS, WAR_REGIONS_MAX, WAR_RETRY_MS, WAR_STALE_MS, WAR_WANT_MS, warUntilProblems } from "./warfacts.ts";
 import type { RegionScore } from "./warscore.ts";
 
 function setup(scores: Record<string, RegionScore | undefined>) {
@@ -33,6 +33,49 @@ describe("who holds a war region, cached", () => {
     await war.facts();
     await war.facts();
     expect(asked).toHaveLength(1);
+  });
+
+  it("past WAR_REGIONS_MAX wanted regions, every one is read in turn, each at most once in its interval", async () => {
+    const names = Array.from({ length: WAR_REGIONS_MAX + 1 }, (_, i) => `gcw_region_naboo_${i + 1}`);
+    // the game answers none of them: each is due again after WAR_RETRY_MS, so more are due each minute than one refresh reads
+    const s = setup({});
+    for (const r of names) s.war.war(r);
+    expect(await s.war.refresh()).toBe(WAR_REGIONS_MAX);
+    expect(new Set(s.asked).size).toBe(WAR_REGIONS_MAX);
+    const last = names.at(-1) ?? "";
+    expect(s.asked).not.toContain(last);
+    // a minute on, the one never read goes first; nothing is read twice in the same minute
+    s.move(WAR_RETRY_MS);
+    for (const r of names) s.war.war(r);
+    const before = s.asked.length;
+    await s.war.refresh();
+    const second = s.asked.slice(before);
+    expect(second[0]).toBe(last);
+    expect(new Set(second).size).toBe(second.length);
+    expect(new Set(s.asked)).toEqual(new Set(names));
+    // the next minute reads first the one the last minute left out
+    const left = names.find((r) => !second.includes(r));
+    s.move(WAR_RETRY_MS);
+    for (const r of names) s.war.war(r);
+    const at = s.asked.length;
+    await s.war.refresh();
+    expect(s.asked[at]).toBe(left);
+
+    // with answers, each region keeps its own interval: read once, and again only after WAR_READ_MS
+    const ok = setup(Object.fromEntries(names.map((r) => [r, { region: r, imperial: 60, points: 100 }])));
+    for (const r of names) ok.war.war(r);
+    await ok.war.refresh();
+    ok.move(WAR_RETRY_MS);
+    for (const r of names) ok.war.war(r);
+    await ok.war.refresh();
+    expect([...ok.asked].sort()).toEqual([...names].sort());
+    ok.move(WAR_RETRY_MS);
+    await ok.war.refresh();
+    expect(ok.asked).toHaveLength(names.length);
+    ok.move(WAR_READ_MS);
+    for (const r of names) ok.war.war(r);
+    await ok.war.refresh();
+    expect(ok.asked).toHaveLength(names.length + WAR_REGIONS_MAX);
   });
 
   it("reads again after WAR_READ_MS, tries a failed read after WAR_RETRY_MS, and an old answer is not known", async () => {

@@ -45,6 +45,8 @@ export interface CheckDeps {
   verifyStory?: (plan: Plan) => Promise<string[]>;
   verifyArc?: (phases: ArcPhase[]) => Promise<string[]>;
   verifyEvent?: (data: string) => Promise<string[]>;
+  /** What is wrong with a theme's time: a war region the game's table does not have (#499). */
+  verifyTheme?: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">) => Promise<string[]>;
   /** Unset: this server has no game to ask, and every name an entry holds is unconfirmed. */
   names?: NameAsker;
 }
@@ -147,6 +149,10 @@ async function checkAgainstGame(deps: CheckDeps, input: ContentInput, old: Conte
   if (input.kind === "arc" && deps.verifyArc) {
     const problems = await deps.verifyArc(arcPhases(input.data));
     if (problems.length) return refused(problems, `The arc names something this game does not have, or puts something where no player can stand. ${numbered(problems)}`);
+  }
+  if (input.kind === "theme" && deps.verifyTheme) {
+    const problems = await deps.verifyTheme(input);
+    if (problems.length) return refused(problems, `The theme names something this game does not have. ${numbered(problems)}`);
   }
   // Every name the entry holds, asked of the game once more for what it could not answer (its answers are kept a few minutes)
   const refs = draftRefs(input);

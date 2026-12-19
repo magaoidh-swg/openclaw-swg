@@ -204,7 +204,16 @@ export function ThemeTime({
         </Select>
         {fact === "war" ? (
           <>
-            <WarUntilFields label={(what) => `Until the war: ${what}`} regions={regions.data ?? []} value={{ ...(s.until?.region ? { region: s.until.region } : {}), ...(s.until?.side ? { side: s.until.side } : {}), ...(s.until?.share !== undefined ? { share: s.until.share } : {}) }} onChange={(patch) => set({ until: { ...s.until, kind: "war", ...patch } })} />
+            <WarUntilFields
+              label={(what) => `Until the war: ${what}`}
+              regions={regions.data ?? []}
+              value={{ ...(s.until?.region ? { region: s.until.region } : {}), ...(s.until?.side ? { side: s.until.side } : {}), ...(s.until?.share !== undefined ? { share: s.until.share } : {}) }}
+              invalid={(what) => wrong(`theme-until-${what}`)}
+              onChange={(patch) => set({ until: { ...s.until, kind: "war", ...patch } })}
+            />
+            <Why of={problemOf(problems, "theme-until-region")} />
+            <Why of={problemOf(problems, "theme-until-side")} />
+            <Why of={problemOf(problems, "theme-until-share")} />
             <Words>A fact of the game, read from the war score every few minutes: while it cannot be read, the theme is not in force.</Words>
           </>
         ) : (

@@ -204,7 +204,7 @@ import { createEvents } from "./events.js";
 import { auditLines, createAudit } from "./audit.js";
 import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
 import { checkContent, CONTENT_KIND_HELP, configSettingTold, ContentProblem, datesLabel, formatContentFull, formatContentLine } from "../../packages/core/content.js";
-import { inForce, toldAs, windowNow } from "../../packages/core/when.js";
+import { inForce, toldAs, whenOf, windowNow } from "../../packages/core/when.js";
 import { endOver, type LoreMove } from "../../packages/core/when-clock.js";
 import { clockThemes, themesNow, themeTold, toldDates, type ThemeMove } from "../../packages/core/themes.js";
 import { strayFields } from "../../packages/core/kind-fields.js";
@@ -1112,6 +1112,14 @@ export function createGm(d: GmDeps) {
     return out;
   }
 
+  /** A theme's time that ends on who holds a war region names a region of the game's war score table (#499), as an arc's phase does. */
+  async function themeUntilProblems(theme: Pick<Content, "kind" | "data" | "starts" | "ends">): Promise<string[]> {
+    const until = whenOf(theme).when?.until;
+    if (until?.kind !== "war") return [];
+    const regions = d.warRegionNames ? await d.warRegionNames().catch(() => undefined) : undefined;
+    return warUntilProblems(until.region, "the theme", regions, "is out of force");
+  }
+
   /** Who holds a war region, read through the bridge and kept (warfacts.ts, #499): one read a region in five minutes, never per player. */
   const war = createWarFacts({ now: () => (d.now ? d.now() : Date.parse(d.iso())), read: bridgeWarReader({ needAnswer: (signal) => verbs.needAnswer("world action=gcw_status", "gcwStatus", signal), bridge: (_verb, params, signal) => d.bridge("world", params, signal) }) });
 
@@ -1551,6 +1559,8 @@ export function createGm(d: GmDeps) {
   let parkStoryStart: Approvals["park"] | undefined;
   /** The roles' per-call decision for a call the service makes by itself about one character (set by main.ts; #396). */
   let serviceCheck: ((tool: string, args: Record<string, unknown>, player: string, signal?: AbortSignal) => Promise<string | undefined>) | undefined;
+  /** Why the service may make no call of this tool by itself now: a person switched it off for the Game master (set by main.ts). */
+  let serviceOff: ((tool: string, signal?: AbortSignal) => Promise<string | undefined>) | undefined;
   let refreshStoryCaller: ((saved: Caller, signal?: AbortSignal) => Promise<Caller>) | undefined;
   async function checkStoryStart(content: Content, plan: Plan, player: string, queued?: StoryStart, signal?: AbortSignal) {
     const args = { action: "start", plan: content.id, player };
@@ -2493,10 +2503,18 @@ export function createGm(d: GmDeps) {
     store: () => stories(),
     now: () => (d.now ? d.now() : Date.parse(d.iso())),
     online: async (signal) => (d.onlineNames ? d.onlineNames(signal) : undefined),
+    off: async (signal) => (serviceOff ? serviceOff("narrate", signal) : undefined),
     decide: async (player, args, signal) => (serviceCheck ? serviceCheck("narrate", args, player, signal) : undefined),
     show: async (player, text, seconds, elapsed, signal) => {
       const out: { timer?: TimerAnswer } = {};
-      const said = await asService(() => api.narrate({ player, how: "timer", text, seconds, elapsed }, signal, out));
+      let said: string;
+      try {
+        said = await asService(() => api.narrate({ player, how: "timer", text, seconds, elapsed }, signal, out));
+      } catch (e) {
+        // this service's own refusal (a bridge without the timer, an argument it takes for wrong) does not pass by itself
+        if (e instanceof Refusal) return { kind: "refused", text: e.message };
+        throw e;
+      }
       return out.timer ?? { kind: "unknown", text: said };
     },
     close: async (player, page, signal) => {
@@ -3122,6 +3140,10 @@ export function createGm(d: GmDeps) {
         if (timing.length) throw new Refusal(`${scheduleRefusal(input.title, timing)}\nNothing was saved. Fix these and save again${old ? ` with id=${id}` : ""}.`);
         if (phases.some((ph) => ph.world?.some((w) => w.kind !== "gcw"))) checked = " The place of each of its world changes on a planet that runs was checked against the game.";
         checked += await notUpNote(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)));
+      }
+      if (input.kind === "theme") {
+        const problems = await themeUntilProblems(input);
+        if (problems.length) throw new Refusal(`the theme names something this game does not have. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
       }
       if (input.kind === "event") {
         const hc = await holidayCheck(input.data);
@@ -4820,8 +4842,9 @@ export function createGm(d: GmDeps) {
     /** The stories the server is running, for the pages. */
     storyRuns: () => runner.runs(),
     /** The roles' decision for a call the service makes by itself about one character: the countdown bar (#396). */
-    onServiceCheck: (check: typeof serviceCheck) => {
+    onServiceCheck: (check: typeof serviceCheck, off?: typeof serviceOff) => {
       serviceCheck = check;
+      serviceOff = off;
     },
 
     /** The graceful stop's part: every countdown bar the service opened is closed, by the deadline (#396). Never throws. */
@@ -4868,6 +4891,8 @@ export function createGm(d: GmDeps) {
     /** What is wrong with a story's plan against the game as it is now. */
     checkStory: (plan: Plan) => verifyPlan(plan),
     /** What is wrong with the places of an arc's world changes; none when the game cannot be asked. */
+    /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). */
+    checkTheme: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">): Promise<string[]> => themeUntilProblems(theme),
     checkArc: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorld(phases)), ...(await untilProblems(phases))],
     /** The game's names by kind, for the forms' selects and for a check of one name that saves nothing (#432). */
     lookup,

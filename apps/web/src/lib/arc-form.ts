@@ -168,15 +168,26 @@ function rewardProblems(value: unknown, path: string, where: string, add: Add): 
   });
 }
 
+/**
+ * What is wrong with a war rule (#499), a phase's or a theme's until: a region of this game's war score table (`regions`,
+ * when it could be read), a side, and a share from 51 to 100 when given. The same sentences for the arc form and the
+ * theme's time.
+ */
+export function warRuleProblems(value: unknown, regions: readonly string[] = []): Array<{ what: "region" | "side" | "share"; problem: string }> {
+  const u = rec(value) ?? {};
+  const out: Array<{ what: "region" | "side" | "share"; problem: string }> = [];
+  if (typeof u.region !== "string" || !ARC_SHAPES.region.test(u.region.trim())) out.push({ what: "region", problem: "choose the war region" });
+  else if (regions.length && !regions.includes(u.region.trim())) out.push({ what: "region", problem: "not a war region of this game: choose one of its list" });
+  if (u.side !== "imperial" && u.side !== "rebel") out.push({ what: "side", problem: "choose the side that holds it" });
+  if (given(u.share) && !whole(u.share, ARC_LIMITS.warShareMin, 100)) out.push({ what: "share", problem: `the least share: a whole number from ${ARC_LIMITS.warShareMin} to 100, or empty for more than half` });
+  return out;
+}
+
 function untilProblems(value: unknown, path: string, where: string, add: Add, regions: readonly string[] = []): void {
   if (!given(value)) return;
   const u = rec(value);
   if (u?.kind === "war") {
-    // a war rule (#499): a region of this game's war score table, a side, and a share from 51 to 100 when given
-    if (typeof u.region !== "string" || !ARC_SHAPES.region.test(u.region.trim())) add(`${path}.region`, where, "choose the war region");
-    else if (regions.length && !regions.includes(u.region.trim())) add(`${path}.region`, where, "not a war region of this game: choose one of its list");
-    if (u.side !== "imperial" && u.side !== "rebel") add(`${path}.side`, where, "choose the side that holds it");
-    if (given(u.share) && !whole(u.share, ARC_LIMITS.warShareMin, 100)) add(`${path}.share`, where, `the least share: a whole number from ${ARC_LIMITS.warShareMin} to 100, or empty for more than half`);
+    for (const p of warRuleProblems(u, regions)) add(`${path}.${p.what}`, where, p.problem);
     return;
   }
   if (!u || u.kind !== "resource") return add(`${path}.type`, where, "choose the resource type");

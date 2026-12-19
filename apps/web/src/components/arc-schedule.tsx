@@ -76,7 +76,7 @@ export function ScheduleSettings() {
           <span>
             The countdown bar in a phase&apos;s last hour
             <span className="block text-muted-foreground">
-              In the last hour of a phase that ends after its days, the characters of its ledger who are online see the game&apos;s countdown bar: the phase&apos;s title and the seconds left. A character who logs in during that hour sees it with the time already gone; it is closed when the phase ends sooner (by its count, its fact, an advance or a cancel) and when this service stops. Nobody outside the phase&apos;s ledger sees it. Off unless someone switches it on here.
+              In the last hour of a phase that ends after its days, the characters of its ledger who are online see the game&apos;s countdown bar: the phase&apos;s title and the seconds left. A character who logs in during that hour sees it with the time already gone; it is closed when the phase ends sooner (by its count, its fact, an advance or a cancel) and when this service stops, and after a restart for a phase that ended while it was down. Not shown while the Game master&apos;s narrate is switched off in Rules. Nobody outside the phase&apos;s ledger sees it. Off unless someone switches it on here.
             </span>
           </span>
         </label>

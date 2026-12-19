@@ -29,7 +29,7 @@ export const WAR_RETRY_MS = 60_000;
 export const WAR_STALE_MS = 3 * WAR_READ_MS;
 /** A region no condition asked about for this long is not read any more. */
 export const WAR_WANT_MS = 30 * 60_000;
-/** The most regions read in one refresh; the rest wait for the next one. */
+/** The most regions read in one refresh; the rest wait for the next one, the longest waiting first. */
 export const WAR_REGIONS_MAX = 24;
 /** How long facts() waits for a refresh before it answers with what the cache holds. */
 export const WAR_WAIT_MS = 3000;
@@ -82,6 +82,8 @@ export function createWarFacts(d: WarFactsDeps): WarFacts {
         const ok = k.fact !== undefined && Date.parse(k.fact.read) >= k.tried;
         return now - k.tried >= (ok ? WAR_READ_MS : WAR_RETRY_MS);
       })
+      // the longest waiting first (never read before all): past WAR_REGIONS_MAX, every wanted region gets its turn
+      .sort((a, b) => (kept.get(a)?.tried ?? Number.NEGATIVE_INFINITY) - (kept.get(b)?.tried ?? Number.NEGATIVE_INFINITY))
       .slice(0, WAR_REGIONS_MAX);
     let reads = 0;
     for (const region of due) {
@@ -141,7 +143,7 @@ export function bridgeWarReader(o: {
  * A war `until` names a region of the game's war score table: nothing is invented. `names`: the table's categories;
  * undefined when it cannot be read now, and the region is then taken as written.
  */
-export function warUntilProblems(region: string, where: string, names: readonly string[] | undefined): string[] {
+export function warUntilProblems(region: string, where: string, names: readonly string[] | undefined, ends = "ends"): string[] {
   if (!names?.length || names.includes(region)) return [];
-  return [`${where} ends on who holds ${region}, and the game's war score table has no such region: pick one it lists (the region picker, or world action=gcw_status planet=<planet>)`];
+  return [`${where} ${ends} on who holds ${region}, and the game's war score table has no such region: pick one it lists (the region picker, or world action=gcw_status planet=<planet>)`];
 }

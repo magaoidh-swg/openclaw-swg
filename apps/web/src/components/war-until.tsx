@@ -38,7 +38,7 @@ export function WarUntilFields({ label, regions, value, onChange, invalid }: { l
         max={100}
         placeholder="51"
         value={value.share ?? ""}
-        onChange={(e) => onChange({ share: e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Math.floor(Number(e.target.value)) })}
+        onChange={(e) => onChange({ share: e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value) })}
       />
       <Words>% (empty: more than half) of</Words>
       <PlanetSelect

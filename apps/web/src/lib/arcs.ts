@@ -90,12 +90,15 @@ export interface WarUntil {
   share?: number;
 }
 
-/** The war until a phase's fields make: none without a region; a share only from 51 to 100. */
+/**
+ * The war until a phase's fields make: none without a region. The share is kept as typed, never moved into its range:
+ * the form says what is wrong with one outside 51 to 100 (lib/arc-form.ts, warRuleProblems) and holds Save.
+ */
 export function warUntilFrom(region: string | undefined, side: "imperial" | "rebel" | undefined, share: number | undefined): WarUntil | undefined {
   const r = region?.trim();
   if (!r) return undefined;
   const out: WarUntil = { kind: "war", region: r, side: side ?? "imperial" };
-  if (share !== undefined && Number.isFinite(share)) out.share = Math.min(100, Math.max(51, Math.round(share)));
+  if (share !== undefined && Number.isFinite(share)) out.share = share;
   return out;
 }
 

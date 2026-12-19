@@ -193,6 +193,12 @@ describe("an arc the form takes", () => {
     ["a resource rule with a type of two words", arc(phase({ until: { kind: "resource", type: "Ox axis" } })), "data.phases.0.until.type"],
     ["a resource rule with too many days", arc(phase({ until: { kind: "resource", type: "Oxaxis", days: 22 } })), "data.phases.0.until.days"],
     ["a resource rule on no planet of the game's naming", arc(phase({ until: { kind: "resource", type: "Oxaxis", planet: "9" } })), "data.phases.0.until.planet"],
+    ["a war rule with no region", arc(phase({ until: { kind: "war", side: "imperial" } })), "data.phases.0.until.region"],
+    ["a war rule with a region of no shape", arc(phase({ until: { kind: "war", region: "Bestine!", side: "imperial" } })), "data.phases.0.until.region"],
+    ["a war rule with no side", arc(phase({ until: { kind: "war", region: "gcw_region_tatooine_9" } })), "data.phases.0.until.side"],
+    ["a war rule with a share of half", arc(phase({ until: { kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 50 } })), "data.phases.0.until.share"],
+    ["a war rule with a share over 100", arc(phase({ until: { kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 101 } })), "data.phases.0.until.share"],
+    ["a war rule with a share in parts", arc(phase({ until: { kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 60.5 } })), "data.phases.0.until.share"],
     ["nine world changes", arc(phase({ world: Array.from({ length: 9 }, () => npc) })), "data.phases.0.world"],
     ["a world change of no kind", arc(world({ kind: "storm" })), `${w0}.kind`],
     ["characters on no planet", arc(world({ ...npc, planet: undefined })), `${w0}.planet`],
@@ -264,6 +270,21 @@ describe("an arc the form takes", () => {
     const problems = arcProblems(input);
     expect(problems.map((p) => p.path)).toContain(path);
     expect(problemAt(problems, path)).toBeTruthy();
+  });
+
+  it("says what is wrong with a war rule in the sentences the theme's time says too, and takes a whole one", () => {
+    const at = (until: Data, regions?: string[]) => arcProblems({ ...arc(phase({ until })), ...(regions ? { lists: { regions } } : {}) }).filter((p) => p.path.startsWith("data.phases.0.until")).map((p) => `${p.path.slice("data.phases.0.until.".length)}: ${p.why}`);
+    expect(at({ kind: "war", side: "imperial" })).toEqual(["region: choose the war region"]);
+    expect(at({ kind: "war", region: "gcw_region_tatooine_9" })).toEqual(["side: choose the side that holds it"]);
+    expect(at({ kind: "war", region: "gcw_region_tatooine_9", side: "rebel", share: 50 })).toEqual([`share: the least share: a whole number from ${WAR_SHARE_MIN} to 100, or empty for more than half`]);
+    // a region the game's war score table does not list, when this server could read it
+    expect(at({ kind: "war", region: "gcw_region_tatooine_99", side: "rebel" }, ["gcw_region_tatooine_9"])).toEqual(["region: not a war region of this game: choose one of its list"]);
+    expect(at({ kind: "war", region: "gcw_region_tatooine_99", side: "rebel" }, [])).toEqual([]);
+    // whole rules: more than half, a least share at each end of its range
+    for (const until of [{ kind: "war", region: "gcw_region_tatooine_9", side: "rebel" }, { kind: "war", region: "gcw_region_tatooine_9", side: "imperial", share: 51 }, { kind: "war", region: "gcw_region_tatooine_9", side: "imperial", share: 100 }]) {
+      expect(at(until, ["gcw_region_tatooine_9"])).toEqual([]);
+      expect(serviceTakes(arc(phase({ until })))).toBe(true);
+    }
   });
 
   it("names every problem once, for the list beside the save button", () => {

@@ -94,6 +94,20 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.arcRunsNamingStory("549")).toEqual([]);
     });
 
+    it("lists every character of a phase's ledger once, past the 2000 newest lines (#396's countdown bar)", async () => {
+      const s = await get();
+      const arc = `crowd-${run}`;
+      const ts = "2026-12-17T09:00:00.000Z";
+      // the oldest line is the only one of its character; 2100 newer lines of one busy character bury it
+      await s.addParticipation({ ts, arc, phase: 0, player: `first${run}`, what: "count", amount: 1, text: "" });
+      await s.addParticipation({ ts, arc, phase: 1, player: `later${run}`, what: "count", amount: 1, text: "" });
+      for (let i = 0; i < 2100; i++) await s.addParticipation({ ts, arc, phase: 0, player: `busy${run}`, what: "count", amount: 1, text: "" });
+      expect((await s.participation({ arc, phase: 0, limit: 5000 })).some((p) => p.player === `first${run}`)).toBe(false);
+      expect((await s.ledgerPlayers(arc, 0)).sort()).toEqual([`busy${run}`, `first${run}`].sort());
+      expect(await s.ledgerPlayers(arc, 1)).toEqual([`later${run}`]);
+      expect(await s.ledgerPlayers(arc, 2)).toEqual([]);
+    }, 60_000);
+
     it("pages an arc's ledger in the service (#489): a row for each character and phase, its payout's state, notes found by the text", async () => {
       const s = await get();
       const arc = `ledger-${run}`;

@@ -432,6 +432,8 @@ export interface WebOptions {
   verifyArc?: (phases: ArcPhase[]) => Promise<string[]>;
   /** What is wrong with an event's fields as the game is now: a holiday it cannot start. None when the game cannot be asked. */
   verifyEvent?: (data: string) => Promise<string[]>;
+  /** What is wrong with a theme's time as the game is now: a war region its table does not have (#499). None when the game cannot be asked. */
+  verifyTheme?: (theme: Pick<Content, "kind" | "data" | "starts" | "ends">) => Promise<string[]>;
   /** The game's shipped holidays for the Settings page: its keys, what runs, the events that name each. Unset: this server has none. */
   holidays?: () => Promise<unknown>;
   /**
@@ -711,7 +713,7 @@ export function createWeb(o: WebOptions): WebHandler {
   /** What the check of an entry asks of this server: its store, its planets and what its game can answer. */
   /** The resource report's newest reading, for a theme's fact of the game; undefined when there is none. Never throws. */
   const resourceNow = async (): Promise<GameFacts | undefined> => (o.resourceFacts ? o.resourceFacts().catch(() => undefined) : undefined);
-  const checkDeps = (store: Store): CheckDeps => ({ store, ground: o.groundPlanets, verifyStory: o.verifyStory, verifyArc: o.verifyArc, verifyEvent: o.verifyEvent, names: o.confirmNames });
+  const checkDeps = (store: Store): CheckDeps => ({ store, ground: o.groundPlanets, verifyStory: o.verifyStory, verifyArc: o.verifyArc, verifyEvent: o.verifyEvent, verifyTheme: o.verifyTheme, names: o.confirmNames });
 
   const signedIn = (req: IncomingMessage): boolean => {
     if (password === undefined) return true;
@@ -956,6 +958,10 @@ export function createWeb(o: WebOptions): WebHandler {
         if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
       }
       // A theme's time names an event and arcs that exist (#486): one that named nothing real would never be in force.
+      if (held.kind === "theme" && body.state === "approved" && o.verifyTheme) {
+        const problems = await o.verifyTheme(held);
+        if (problems.length) return json(res, 400, { error: `The theme names something this game does not have, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+      }
       if (held.kind === "theme" && body.state === "approved") {
         const problems = await themeProblemsIn(store, held, true);
         if (problems.length) return json(res, 400, { error: `It was not approved: ${themeRefusal(held.title, problems)}` });

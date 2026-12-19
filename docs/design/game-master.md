@@ -1910,18 +1910,29 @@ hour"** (`arcPhaseBar`, off unless a person switches it on). The code is `driver
 
 ```mermaid
 flowchart TD
-    clock["the clock, every minute (gm.clock)"] --> on{"setting on?"}
+    clock["the clock, every minute (gm.clock); a minute that comes while the last runs is skipped"] --> first{"the first minute since the start?"}
+    first -- yes --> kept["read the bars it had open from the store (phasebar:shown)"]
+    first -- no --> on
+    kept --> on{"setting on?"}
     on -- no --> closeall["close every bar the service opened"]
     on -- yes --> win["the running phases that end by days,<br/>in their last hour (phaseEnds)"]
-    win --> stale{"a bar whose phase is not in its last hour any more?"}
-    stale -- "it ended early: count, fact, advance, cancel, pause" --> close["timer_close page=&lt;its page&gt;"]
-    stale -- "its time ran out" --> forget["forget it: the game closed it at zero"]
     win --> online["who is online: ONE read for everyone"]
-    online --> ledger["the ledger of each window's phase (the store)"]
-    ledger --> each{"online, in the ledger, and no bar of ours?"}
+    online --> each0{"each bar of ours"}
+    each0 -- "its time ran out" --> forget["forget it: the game closed it at zero"]
+    each0 -- "not online any more" --> gone["forget it: the game dropped it with the logout"]
+    each0 -- "its phase ended early: count, fact, advance, cancel, pause" --> close["timer_close page=&lt;its page&gt;"]
+    close -- "closed, gone, none, another page open" --> forget2["forget it"]
+    close -- "no client, no answer" --> retry["keep it: tried again next minute"]
+    online --> offq{"narrate switched off for the Game master?"}
+    offq -- yes --> saidonce["show nothing; the log says so once"]
+    offq -- no --> ledger["every character of each window's phase (ledgerPlayers)"]
+    ledger --> each{"online, in the ledger, and no bar of ours?<br/>at most 40 a minute"}
     each -- yes --> decide{"the roles' per-call decision:<br/>a turn the clock started about them"}
     decide -- refused --> skip["not shown, and not asked again in this window"]
     decide -- allowed --> show["narrate how=timer, seconds 3600,<br/>elapsed = the part of the hour gone"]
+    show -- "refused for good (older bridge, an argument)" --> skip
+    show -- "failed for a passing reason" --> tries["tried at the next minutes, 3 times in all"]
+    show --> write["write who has a bar to the store"]
     login["the game's login event"] --> again["forget the old bar (gone with the logout),<br/>show it again if a window holds them"]
     logout["the game's logout event"] --> drop["forget it"]
     stop["SIGTERM / SIGINT (stop.ts)"] --> closestop["close every bar the service opened, by the deadline, beside the news"]
@@ -1929,15 +1940,16 @@ flowchart TD
 
 | Question | Answer |
 |---|---|
-| Who sees it? | The characters of the phase's ledger (`participation` for that arc and phase) who are online. Nobody else: a player online who is not in the ledger is sent nothing |
+| Who sees it? | The characters of the phase's ledger who are online: every character with a line of `participation` for that arc and phase, read as one row each (`ledgerPlayers`, the grouping the ledger page uses), however many lines there are. Nobody else: a player online who is not in the ledger is sent nothing |
 | What does it say? | "<arc title>: <phase title> ends in", then the seconds left as the client draws them. The whole time is the hour; `elapsed` is the part of the hour already gone |
-| Never twice? | The service keeps, in memory, the page each player's bar has, and shows none to a player who has one. A login (also the game's login on a planet change) forgets it and shows it again; the game closes the open bar before it opens a new one, so a player never has two |
-| When is it closed? | At zero, by the game itself. Sooner, at the next minute of the clock after the phase ended another way (its count, its fact, an advance, a cancel, a pause), or the setting went off: `timer_close` with the bar's own page. At a graceful stop of the service, every bar it opened |
-| Who decides each show? | The Game master's per-call decision (`refusal` in `roles.ts`), as a call of a turn the clock started about that character: it acts on them alone, as storytelling (`story`), and is not a player's request. A refused show is written to the log and not asked again in that window |
-| What does it cost? | Per minute: the running arcs and each window's ledger from the store, and one read of who is online while a window is open. Never a call per player to ask who is online; one `narrate` per player who gets a bar, once |
-| What survives a restart of the service? | Nothing of the service's: who has a bar is memory only. After a graceful stop there are none open. After a crash the bars count on in the game; the first minute after the start shows each again, and the game closes the old one first |
+| Never twice? | The service keeps the page each player's bar has, and shows none to a player who has one. A login (also the game's login on a planet change) forgets it and shows it again; the game closes the open bar before it opens a new one, so a player never has two. Each minute, a player who is not on the online list is forgotten too: the game dropped the bar with the logout, and a logout event that did not come (the game writes none without the bridge's lease) does not hide the bar for the rest of the hour. Back online, the next minute shows it again |
+| When is it closed? | At zero, by the game itself. Sooner, at the next minute of the clock after the phase ended another way (its count, its fact, an advance, a cancel, a pause), or the setting went off: `timer_close` with the bar's own page. The bar is forgotten only when the game answers that it is closed, gone, or that the player has no bar (or that the open bar is another page, which is not the service's to close); otherwise the close is tried again every minute until the bar's own end has passed. At a graceful stop of the service, every bar it opened |
+| Who decides each show? | The Game master's view of the roles (`serviceDecision` in `roles.ts`): its limits, so a tool a person switched off for the Game master (Rules) is not used by the service either, then its per-call decision as a call of a turn the clock started about that character: it acts on them alone, as storytelling (`story`), and is not a player's request. While `narrate` is switched off nothing is shown and the log says so once. A refused show is written to the log and not asked again in that window |
+| A show that fails? | Refused for good (a bridge older than 9, an argument the game refuses): not tried again in that window. Failed for a passing reason (the game could not open the window, the old bar could not be closed, no answer): tried at the next minutes, three times in all, then not again in that window |
+| What does it cost? | Per minute: the running arcs and each window's ledger players from the store, and one read of who is online while a window or a bar is open. Never a call per player to ask who is online; one `narrate` per player who gets a bar, once, and at most 40 a minute (the rest the next minute: 500 online is the scale). One minute at a time: a tick that comes while the last one runs is skipped, in the clock and in the bar |
+| What survives a restart of the service? | Who has a bar (player, page, arc, phase, end): written to the store's key-value table (`phasebar:shown`) whenever it changes. The first minute after a start reads it back: a bar whose phase ended while the service was down is closed by its page (only the service's page: a bar someone else opened is never closed); one still in its hour is not shown twice; one whose hour is over is forgotten. After a graceful stop none is open, unless the game did not confirm a close: that one is closed at the next start |
 | What survives a logout or a restart of the game? | Nothing: the game drops the windows. A login in the hour shows it again |
-| On an older bridge? | Nothing is shown: `narrate how=timer` is refused before anything is sent, and the clock goes on |
+| On an older bridge? | Nothing is shown: `narrate how=timer` is refused before anything is sent, once a character and window, and the clock goes on |
 
 ### Who holds a war region
 
@@ -1982,10 +1994,10 @@ sequenceDiagram
 
 | Question | Answer |
 |---|---|
-| How often is the game read? | A region at most once in five minutes (`WAR_READ_MS`), however many phases, themes, pages and players there are; a failed read is tried again after a minute. Only regions a condition asked about in the last 30 minutes are read, at most 24 in one refresh. The cost is the number of regions the lore names, never the number of players |
+| How often is the game read? | A region at most once in five minutes (`WAR_READ_MS`), however many phases, themes, pages and players there are; a failed read is tried again after a minute. Only regions a condition asked about in the last 30 minutes are read, at most 24 in one refresh, the one that waited longest first (never read before all): past 24 every region gets its turn. The cost is the number of regions the lore names, never the number of players |
 | When is it not known? | Before its first read (the first minute after a condition is written or the service starts), when the read failed, when the answer is older than 15 minutes, when the bridge is older than 9, and when the game holds under one point for the region (the bridge's `unknown`; the engine would say 50). Not known is never true: the phase waits, and the theme is not in force |
 | Where is it seen? | The arc's standing on the Arcs page, in `arc action=list` and the situation report: "until the Empire holds gcw_region_tatooine_9 (now: Imperial 62%, Rebel 38% (read ... UTC))". The arc's log says what ended a phase, with the read's time. The form picks the region from the game's war score table, by planet |
-| Is the region checked? | On save, against the game's war score table (the region picker's list); a region it does not list is refused. When the table cannot be read, it is taken as written |
+| Is the region checked? | On save and on approval, a phase's and a theme's alike (`draft`, the Lore page's save and its approval), against the game's war score table (the region picker's list); a region it does not list is refused. When the table cannot be read, it is taken as written. The forms say the same while a person types, on the field, and hold Save: choose the region, a region on the game's list, the side, a least share from 51 to 100 (a share outside it is kept as typed and refused, never moved into the range) |
 | What survives a restart? | The score is the game's. The cache is memory: after a restart the first check is not known, and the next minute's is read |
 
 ### A waypoint for a character

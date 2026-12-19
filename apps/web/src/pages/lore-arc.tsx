@@ -882,6 +882,9 @@ function UntilFields({ at, phase, p, pattern, onChange }: { at: string; phase: n
 function WarUntilRow({ at, phase, p, pick, onChange }: { at: string; phase: number; p: ArcPhase; pick: React.ReactNode; onChange: (until: ArcPhase["until"]) => void }) {
   const { regions } = useArcLists();
   const value: Partial<NonNullable<ReturnType<typeof warUntilFrom>>> = p.until?.kind === "war" ? p.until : {};
+  // the side and the least share say what is wrong with them under the row too (a share outside 51 to 100 is kept as typed and refused)
+  const side = useWhy(`${at}.until.side`);
+  const share = useWhy(`${at}.until.share`);
   return (
     <Row>
       <Words>Or when</Words>
@@ -893,11 +896,18 @@ function WarUntilRow({ at, phase, p, pick, onChange }: { at: string; phase: numb
             label={(what) => `Phase ${phase + 1} war ${what}`}
             regions={regions}
             value={value}
-            invalid={(what) => what === "region" && invalid}
+            invalid={(what) => (what === "region" ? invalid : what === "side" ? side !== undefined : share !== undefined)}
             onChange={(patch) => onChange(warUntilFrom("region" in patch ? patch.region : value.region, patch.side ?? value.side, "share" in patch ? patch.share : value.share))}
           />
         )}
       </Field>
+      {[side, share].map((why) =>
+        why ? (
+          <p key={why} role="alert" className="basis-full text-xs text-destructive">
+            {why}
+          </p>
+        ) : null,
+      )}
       <Words>(not known, never true: the phase waits)</Words>
     </Row>
   );
